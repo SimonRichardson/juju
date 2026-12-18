@@ -252,6 +252,11 @@ func (w *trackedDBWorker) Err() error {
 }
 
 func (w *trackedDBWorker) run(ctx context.Context, fn func(context.Context, *sqlair.DB) error) error {
+	// Release the tomb's child context when this operation completes, rather
+	// than retaining it until the caller's context is cancelled. Adding a
+	// tomb context scans all existing children while holding the tomb mutex.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	ctx = w.prepareRunContext(ctx)
 
 	// Retry so long as the tomb and the context are valid.
@@ -262,6 +267,8 @@ func (w *trackedDBWorker) run(ctx context.Context, fn func(context.Context, *sql
 }
 
 func (w *trackedDBWorker) runNoRetry(ctx context.Context, fn func(context.Context, *sqlair.DB) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	ctx = w.prepareRunContext(ctx)
 	return w.runAttempt(ctx, fn)
 }
@@ -577,6 +584,6 @@ func applyDBLimits(db *sql.DB) {
 	// dqlite App will be less because the number of databases per dqlite App
 	// will be less. Testing will need to be done to determine the best number
 	// for this.
-	db.SetMaxIdleConns(3)
-	db.SetMaxOpenConns(3)
+	db.SetMaxIdleConns(12)
+	db.SetMaxOpenConns(12)
 }

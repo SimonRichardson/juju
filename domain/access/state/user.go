@@ -428,7 +428,7 @@ FROM   v_user_auth AS user
        LEFT JOIN user AS creator ON user.created_by_uuid = creator.uuid
        LEFT JOIN user_password ON user.uuid = user_password.user_uuid
 WHERE  user.name = $userName.name
-AND    user.removed = false
+AND    user.removed IS FALSE
 	`
 
 	selectGetUserByAuthStmt, err := st.Prepare(getUserWithAuthQuery, dbUser{}, uName)

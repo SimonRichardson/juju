@@ -682,6 +682,33 @@ func (s *userStateSuite) TestGetUserByAuth(c *tc.C) {
 	c.Check(u.Disabled, tc.IsFalse)
 }
 
+func (s *userStateSuite) TestGetUserByAuthRemovedUser(c *tc.C) {
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name := usertesting.GenNewName(c, "bob")
+	removedUUID := tc.Must(c, user.NewUUID)
+	salt := tc.Must(c, auth.NewSalt)
+	passwordHash, err := auth.HashPassword(auth.NewPassword("password"), salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.AddUserWithPasswordHash(c.Context(), removedUUID, name, "Bob",
+		removedUUID, s.controllerLoginAccess(), passwordHash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.RemoveUser(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = st.GetUserByAuth(c.Context(), name, auth.NewPassword("password"))
+	c.Assert(err, tc.ErrorIs, usererrors.UserNotFound)
+
+	// A removed user with the same name must not shadow the active user.
+	activeUUID := tc.Must(c, user.NewUUID)
+	err = st.AddUserWithPasswordHash(c.Context(), activeUUID, name, "New Bob",
+		activeUUID, s.controllerLoginAccess(), passwordHash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	activeUser, err := st.GetUserByAuth(c.Context(), name, auth.NewPassword("password"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activeUser.UUID, tc.Equals, activeUUID)
+	c.Check(activeUser.DisplayName, tc.Equals, "New Bob")
+}
+
 // TestGetUserByAuthWithInvalidSalt asserts that we correctly send an
 // unauthorized error if the user doesn't have a valid salt.
 func (s *userStateSuite) TestGetUserByAuthWithInvalidSalt(c *tc.C) {

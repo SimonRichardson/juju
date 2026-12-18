@@ -303,10 +303,12 @@ func (st *PermissionState) ReadUserAccessLevelForTarget(ctx context.Context, sub
 	}
 
 	readQuery := `
-SELECT  (p.access_type, p.uuid) AS (&dbPermission.*),
+SELECT  at.type AS &dbPermission.access_type,
+        p.uuid AS &dbPermission.uuid,
         (u.disabled, u.removed) AS (&dbUserActive.*)
-FROM    v_user_auth u
-        LEFT JOIN v_permission p ON u.uuid = p.grant_to AND p.grant_on = $dbPermission.grant_on
+FROM    v_user_auth AS u
+        LEFT JOIN permission AS p ON u.uuid = p.grant_to AND p.grant_on = $dbPermission.grant_on
+        LEFT JOIN permission_access_type AS at ON p.access_type_id = at.id
 WHERE   u.name = $dbPermissionUser.name
 `
 
