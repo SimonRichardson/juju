@@ -46,6 +46,11 @@ type AuthInfo struct {
 	// user). Set by the authenticator; used to drive external user creation at
 	// login.
 	IsExternallyAuthenticated bool
+
+	// LoginPermissions is an authoritative snapshot for completing this login.
+	// It must not be retained on the API root or used for later RPCs. A nil map
+	// means the authenticator did not supply a login permission snapshot.
+	LoginPermissions map[permission.ID]permission.Access
 }
 
 // AuthParams holds the info used to authenticate a login request.
@@ -63,6 +68,9 @@ type AuthParams struct {
 	// These are used for macaroon auth.
 	Macaroons     []macaroon.Slice
 	BakeryVersion bakery.Version
+
+	// LoginTargets identifies the permissions needed to complete this login.
+	LoginTargets []permission.ID
 }
 
 // PermissionDelegator is an interface that represents a window back into the

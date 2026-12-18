@@ -179,6 +179,11 @@ func (b *managedServices) GetUserByAuth(ctx context.Context, name coreuser.Name,
 	return b.accessService.GetUserByAuth(b.tomb.Context(ctx), name, password)
 }
 
+// GetUserByAuthAndAccess is part of the AccessService interface.
+func (b *managedServices) GetUserByAuthAndAccess(ctx context.Context, name coreuser.Name, password auth.Password, targets []permission.ID) (coreuser.User, map[permission.ID]permission.Access, error) {
+	return b.accessService.GetUserByAuthAndAccess(b.tomb.Context(ctx), name, password, targets)
+}
+
 // GetUserByName is part of the AccessService interface.
 func (b *managedServices) GetUserByName(ctx context.Context, name coreuser.Name) (coreuser.User, error) {
 	return b.accessService.GetUserByName(b.tomb.Context(ctx), name)

@@ -112,6 +112,10 @@ type UserState interface {
 	// an error that satisfies accesserrors.UserNotFound will be returned.
 	GetUserByAuth(context.Context, user.Name, auth.Password) (user.User, error)
 
+	// GetUserByAuthAndAccess reads credentials and direct target permissions
+	// from one database snapshot. Only local password logins use this method.
+	GetUserByAuthAndAccess(context.Context, user.Name, auth.Password, []string) (user.User, map[string]permission.Access, error)
+
 	// RemoveUser marks the user as removed. This obviates the ability of a user
 	// to function, but keeps the user retaining provenance, i.e. auditing.
 	// RemoveUser will also remove any credentials and activation codes for the

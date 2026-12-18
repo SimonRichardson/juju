@@ -416,6 +416,47 @@ func (s *userServiceSuite) TestGetUserByAuth(c *tc.C) {
 	c.Check(u.UUID, tc.Equals, uuid)
 }
 
+func (s *userServiceSuite) TestGetUserByAuthAndAccess(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	name := coreusertesting.GenNewName(c, "alice")
+	targets := []permission.ID{
+		{Key: "controller", ObjectType: permission.Controller},
+		{Key: "model", ObjectType: permission.Model},
+	}
+	s.state.EXPECT().GetUserByAuthAndAccess(gomock.Any(), name, auth.NewPassword("pass"), []string{"controller", "model"}).Return(
+		user.User{Name: name}, map[string]permission.Access{"controller": permission.LoginAccess}, nil)
+	usr, grants, err := s.service().GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("pass"), targets)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(usr.Name, tc.Equals, name)
+	c.Check(grants, tc.DeepEquals, map[permission.ID]permission.Access{
+		targets[0]: permission.LoginAccess,
+		targets[1]: permission.NoAccess,
+	})
+}
+
+func (s *userServiceSuite) TestGetUserByAuthAndAccessInvalidInputs(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	for _, name := range []user.Name{{}, coreusertesting.GenNewName(c, "alice@external")} {
+		_, _, err := s.service().GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("pass"), nil)
+		c.Assert(err, tc.ErrorIs, usererrors.UserNameNotValid)
+	}
+	_, _, err := s.service().GetUserByAuthAndAccess(c.Context(), coreusertesting.GenNewName(c, "alice"), auth.NewPassword("pass"), []permission.ID{{}})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *userServiceSuite) TestGetUserByAuthAndAccessError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	name := coreusertesting.GenNewName(c, "alice")
+	password := auth.NewPassword("pass")
+	s.state.EXPECT().GetUserByAuthAndAccess(gomock.Any(), name, password, []string{"controller"}).Return(
+		user.User{}, nil, usererrors.UserUnauthorized)
+	_, grants, err := s.service().GetUserByAuthAndAccess(c.Context(), name, password,
+		[]permission.ID{{Key: "controller", ObjectType: permission.Controller}})
+	c.Assert(err, tc.ErrorIs, usererrors.UserUnauthorized)
+	c.Check(grants, tc.IsNil)
+	c.Check(password.Validate(), tc.ErrorIs, auth.ErrPasswordDestroyed)
+}
+
 // TestEnableUserAuthentication tests the happy path for EnableUserAuthentication.
 func (s *userServiceSuite) TestEnableUserAuthentication(c *tc.C) {
 	defer s.setupMocks(c).Finish()

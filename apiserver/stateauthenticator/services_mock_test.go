@@ -77,6 +77,7 @@ type MockAccessService struct {
 type MockAccessServiceMockRecorder struct {
 	mock                                *MockAccessService
 	getUserByAuthExpects                []*gomock.Call3_2[context.Context, user.Name, auth.Password, user.User, error]
+	getUserByAuthAndAccessExpects       []*gomock.Call4_3[context.Context, user.Name, auth.Password, []permission.ID, user.User, map[permission.ID]permission.Access, error]
 	getUserByNameExpects                []*gomock.Call2_2[context.Context, user.Name, user.User, error]
 	readUserAccessLevelForTargetExpects []*gomock.Call3_2[context.Context, user.Name, permission.ID, permission.Access, error]
 }
@@ -110,6 +111,24 @@ func (mr *MockAccessServiceMockRecorder) GetUserByAuth(ctx, name, password any) 
 
 // MockAccessServiceGetUserByAuthCall is the typed call wrapper for GetUserByAuth.
 type MockAccessServiceGetUserByAuthCall = gomock.Call3_2[context.Context, user.Name, auth.Password, user.User, error]
+
+// GetUserByAuthAndAccess mocks base method.
+func (m *MockAccessService) GetUserByAuthAndAccess(arg0 context.Context, arg1 user.Name, arg2 auth.Password, arg3 []permission.ID) (user.User, map[permission.ID]permission.Access, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch4_3(&m.recorder.getUserByAuthAndAccessExpects, m.ctrl, m, "GetUserByAuthAndAccess", arg0, arg1, arg2, arg3)
+}
+
+// GetUserByAuthAndAccess indicates an expected call of GetUserByAuthAndAccess.
+func (mr *MockAccessServiceMockRecorder) GetUserByAuthAndAccess(arg0, arg1, arg2, arg3 any) *MockAccessServiceGetUserByAuthAndAccessCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall4_3[context.Context, user.Name, auth.Password, []permission.ID, user.User, map[permission.ID]permission.Access, error](mr.mock.ctrl.T, mr.mock, "GetUserByAuthAndAccess", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2), gomock.EnsureMatcher(arg3))
+	mr.getUserByAuthAndAccessExpects = append(mr.getUserByAuthAndAccessExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockAccessServiceGetUserByAuthAndAccessCall is the typed call wrapper for GetUserByAuthAndAccess.
+type MockAccessServiceGetUserByAuthAndAccessCall = gomock.Call4_3[context.Context, user.Name, auth.Password, []permission.ID, user.User, map[permission.ID]permission.Access, error]
 
 // GetUserByName mocks base method.
 func (m *MockAccessService) GetUserByName(ctx context.Context, name user.Name) (user.User, error) {

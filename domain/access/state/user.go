@@ -451,6 +451,64 @@ AND    user.removed IS FALSE
 		return user.User{}, errors.Capture(err)
 	}
 
+	return authenticateUserByPassword(result, name, password)
+}
+
+// GetUserByAuthAndAccess authenticates a user and reads their direct access to
+// the requested targets from the same database snapshot.
+func (st *UserState) GetUserByAuthAndAccess(ctx context.Context, name user.Name, password auth.Password, targets []string) (user.User, map[string]permission.Access, error) {
+	if len(targets) == 0 {
+		usr, err := st.GetUserByAuth(ctx, name, password)
+		return usr, nil, err
+	}
+	db, err := st.DB(ctx)
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("getting DB access: %w", err)
+	}
+	type loginTargets []string
+	uName := userName{Name: name.Name()}
+	stmt, err := st.Prepare(`
+SELECT (u.uuid, u.name, u.display_name, u.created_by_uuid, u.created_at,
+        u.disabled, up.password_hash, up.password_salt) AS (&dbUser.*),
+       creator.name AS &dbUser.created_by_name,
+       p.grant_on AS &dbPermission.grant_on,
+       at.type AS &dbPermission.access_type
+FROM v_user_auth AS u
+LEFT JOIN user AS creator ON u.created_by_uuid = creator.uuid
+LEFT JOIN user_password AS up ON u.uuid = up.user_uuid
+LEFT JOIN permission AS p ON u.uuid = p.grant_to AND p.grant_on IN ($loginTargets[:])
+LEFT JOIN permission_access_type AS at ON p.access_type_id = at.id
+WHERE u.name = $userName.name AND u.removed IS FALSE
+`, dbUser{}, dbPermission{}, uName, loginTargets{})
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("preparing user authentication and access query: %w", err)
+	}
+	var users []dbUser
+	var permissions []dbPermission
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, uName, loginTargets(targets)).GetAll(&users, &permissions)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("%q: %w", name, accesserrors.UserNotFound)
+		}
+		return errors.Capture(err)
+	})
+	if err != nil {
+		return user.User{}, nil, errors.Capture(err)
+	}
+	usr, err := authenticateUserByPassword(users[0], name, password)
+	if err != nil {
+		return user.User{}, nil, err
+	}
+	access := make(map[string]permission.Access, len(permissions))
+	for _, p := range permissions {
+		if p.GrantOn != "" {
+			access[p.GrantOn] = permission.Access(p.AccessType)
+		}
+	}
+	return usr, access, nil
+}
+
+func authenticateUserByPassword(result dbUser, name user.Name, password auth.Password) (user.User, error) {
 	passwordHash, err := auth.HashPassword(password, result.PasswordSalt)
 	if errors.Is(err, coreerrors.NotValid) {
 		// If the user has no salt, then they don't have a password correctly

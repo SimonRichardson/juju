@@ -14,6 +14,7 @@ import (
 	"github.com/juju/tc"
 	"golang.org/x/net/context"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
@@ -680,6 +681,68 @@ func (s *userStateSuite) TestGetUserByAuth(c *tc.C) {
 	c.Check(u.CreatorName, tc.Equals, user.AdminUserName)
 	c.Check(u.CreatedAt, tc.NotNil)
 	c.Check(u.Disabled, tc.IsFalse)
+}
+
+func (s *userStateSuite) TestGetUserByAuthAndAccess(c *tc.C) {
+	runner := &authCountingTxnRunner{TxnRunner: s.TxnRunner()}
+	st := NewUserState(func(context.Context) (coredatabase.TxnRunner, error) {
+		return runner, nil
+	}, clock.WallClock)
+	name := usertesting.GenNewName(c, "admin")
+	userUUID := tc.Must(c, user.NewUUID)
+	salt := tc.Must(c, auth.NewSalt)
+	hash, err := auth.HashPassword(auth.NewPassword("password"), salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.AddUserWithPasswordHash(c.Context(), userUUID, name, "Admin",
+		userUUID, s.controllerLoginAccess(), hash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "test-model")
+	ps := NewPermissionState(s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c))
+	_, err = ps.CreatePermission(c.Context(), uuid.MustNewUUID(), permission.UserAccessSpec{
+		User: name,
+		AccessSpec: permission.AccessSpec{
+			Target: permission.ID{Key: modelUUID.String(), ObjectType: permission.Model},
+			Access: permission.ReadAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	runner.calls = 0
+	usr, grants, err := st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"),
+		[]string{s.controllerUUID, modelUUID.String(), "missing-target"})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(usr.UUID, tc.Equals, userUUID)
+	c.Check(grants, tc.DeepEquals, map[string]permission.Access{
+		s.controllerUUID:   permission.LoginAccess,
+		modelUUID.String(): permission.ReadAccess,
+	})
+	c.Check(runner.calls, tc.Equals, 1)
+
+	// Permissions are read anew on the next login, including revoked grants.
+	err = ps.DeletePermission(c.Context(), name, permission.ID{Key: modelUUID.String(), ObjectType: permission.Model})
+	c.Assert(err, tc.ErrorIsNil)
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"), []string{modelUUID.String()})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(grants, tc.HasLen, 0)
+
+	// Authentication failures must not expose the fetched permission snapshot.
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("wrong"), []string{s.controllerUUID})
+	c.Assert(err, tc.ErrorIs, usererrors.UserUnauthorized)
+	c.Check(grants, tc.IsNil)
+	err = st.RemoveUser(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"), []string{s.controllerUUID})
+	c.Assert(err, tc.ErrorIs, usererrors.UserNotFound)
+	c.Check(grants, tc.IsNil)
+}
+
+type authCountingTxnRunner struct {
+	coredatabase.TxnRunner
+	calls int
+}
+
+func (r *authCountingTxnRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	r.calls++
+	return r.TxnRunner.Txn(ctx, fn)
 }
 
 func (s *userStateSuite) TestGetUserByAuthRemovedUser(c *tc.C) {

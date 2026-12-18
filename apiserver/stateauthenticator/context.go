@@ -42,6 +42,10 @@ type AccessService interface {
 	// GetUserByAuth returns the user with the given name and password.
 	GetUserByAuth(ctx context.Context, name coreuser.Name, password auth.Password) (coreuser.User, error)
 
+	// GetUserByAuthAndAccess authenticates a local user and reads the requested
+	// permissions from the same authoritative database snapshot.
+	GetUserByAuthAndAccess(context.Context, coreuser.Name, auth.Password, []corepermission.ID) (coreuser.User, map[corepermission.ID]corepermission.Access, error)
+
 	// GetUserByName returns the user with the given name.
 	GetUserByName(ctx context.Context, name coreuser.Name) (coreuser.User, error)
 
@@ -254,6 +258,7 @@ type authenticator struct {
 	ctxt               *authContext
 	serverHost         string
 	agentAuthenticator authentication.EntityAuthenticator
+	userService        authentication.UserService
 }
 
 // Authenticate implements authentication.Authenticator
@@ -307,8 +312,12 @@ func (a authenticator) localUserAuth() *authentication.LocalUserAuthenticator {
 		Host:   a.serverHost,
 		Path:   localUserIdentityLocationPath,
 	}
+	userService := a.userService
+	if userService == nil {
+		userService = a.ctxt.accessService
+	}
 	return &authentication.LocalUserAuthenticator{
-		UserService:               a.ctxt.accessService,
+		UserService:               userService,
 		Bakery:                    a.ctxt.localUserBakery,
 		Clock:                     a.ctxt.clock,
 		LocalUserIdentityLocation: localUserIdentityLocation.String(),

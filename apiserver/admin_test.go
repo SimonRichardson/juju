@@ -759,6 +759,41 @@ func (s *loginSuite) TestLoginResultLocalUser(c *tc.C) {
 	c.Check(result.UserInfo.ModelAccess, tc.Equals, "admin")
 }
 
+func (s *loginSuite) TestLoginPermissionsNotReusedByLaterRPCs(c *tc.C) {
+	accessService := s.ControllerDomainServices(c).Access()
+	name := usertesting.GenNewName(c, "alice")
+	_, _, err := accessService.AddUser(c.Context(), accessservice.AddUserArg{
+		Name: name, CreatorUUID: s.AdminUserUUID,
+		Password: new(auth.NewPassword("password")),
+		Permission: permission.AccessSpec{
+			Target: permission.ID{Key: s.ControllerUUID, ObjectType: permission.Controller},
+			Access: permission.LoginAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	target := permission.ID{Key: s.ControllerModelUUID(), ObjectType: permission.Model}
+	_, err = accessService.CreatePermission(c.Context(), permission.UserAccessSpec{
+		User:       name,
+		AccessSpec: permission.AccessSpec{Target: target, Access: permission.AdminAccess},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	info := s.ControllerModelApiInfo()
+	info.Tag = names.NewUserTag(name.Name())
+	info.Password = "password"
+	conn, err := api.Open(c.Context(), info, api.DialOpts{})
+	c.Assert(err, tc.ErrorIsNil)
+	defer func() { _ = conn.Close() }()
+	client := modelconfig.NewClient(conn)
+	_, err = client.GetModelConstraints(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = accessService.DeletePermission(c.Context(), name, target)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = client.GetModelConstraints(c.Context())
+	c.Assert(err, tc.NotNil)
+	c.Check(params.ErrCode(err), tc.Equals, params.CodeUnauthorized)
+}
+
 func (s *loginSuite) TestLoginResultLocalUserEveryoneCreateOnlyNonLocal(c *tc.C) {
 	info := s.ControllerModelApiInfo()
 

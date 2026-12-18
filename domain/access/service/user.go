@@ -14,6 +14,7 @@ import (
 
 	coreerrors "github.com/juju/juju/core/errors"
 	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/user"
 	"github.com/juju/juju/domain/access"
@@ -165,6 +166,37 @@ func (s *UserService) GetUserByAuth(
 	}
 
 	return usr, nil
+}
+
+// GetUserByAuthAndAccess authenticates a local user and returns access to each
+// requested target from the same database snapshot. Missing grants are NoAccess.
+// The returned permissions are for this login only, not subsequent requests.
+func (s *UserService) GetUserByAuthAndAccess(ctx context.Context, name user.Name, password auth.Password, targets []permission.ID) (user.User, map[permission.ID]permission.Access, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+	defer password.Destroy()
+	if name.IsZero() || !name.IsLocal() {
+		return user.User{}, nil, errors.Errorf("expected local username: %w", accesserrors.UserNameNotValid)
+	}
+	if err := password.Validate(); err != nil {
+		return user.User{}, nil, errors.Capture(err)
+	}
+	keys := make([]string, len(targets))
+	for i, target := range targets {
+		if err := target.Validate(); err != nil {
+			return user.User{}, nil, errors.Errorf("validating permission target: %w", err)
+		}
+		keys[i] = target.Key
+	}
+	usr, grants, err := s.st.GetUserByAuthAndAccess(ctx, name, password, keys)
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("getting user %q and access: %w", name, err)
+	}
+	access := make(map[permission.ID]permission.Access, len(targets))
+	for _, target := range targets {
+		access[target] = grants[target.Key]
+	}
+	return usr, access, nil
 }
 
 // AddUser will add a new user to the database and return the UUID of the

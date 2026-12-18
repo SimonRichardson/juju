@@ -24,9 +24,11 @@ import (
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/user"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
+	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -235,8 +237,19 @@ func (a *Authenticator) AuthenticateLoginRequest(
 	}
 
 	authenticator := a.authContext.authenticatorForModel(serverHost, agentPasswordService)
+	var loginService *loginUserService
+	if tag, ok := authParams.AuthTag.(names.UserTag); ok && tag.IsLocal() && authParams.Credentials != "" && len(authParams.LoginTargets) > 0 {
+		loginService = &loginUserService{
+			AccessService: a.authContext.accessService,
+			targets:       authParams.LoginTargets,
+		}
+		authenticator.userService = loginService
+	}
 	authInfo, err = a.checkCreds(ctx, modelUUID, authParams, authenticator, agentPasswordService)
 	if err == nil {
+		if loginService != nil {
+			authInfo.LoginPermissions = loginService.permissions
+		}
 		return authInfo, nil
 	}
 
@@ -268,6 +281,23 @@ func (a *Authenticator) AuthenticateLoginRequest(
 		AccessService: a.authContext.accessService,
 	}
 	return authInfo, nil
+}
+
+// loginUserService supplies the normal local authenticator with a combined
+// credentials/access read. Its result belongs only to this login invocation.
+type loginUserService struct {
+	AccessService
+	targets     []permission.ID
+	permissions map[permission.ID]permission.Access
+}
+
+func (s *loginUserService) GetUserByAuth(ctx context.Context, name user.Name, password auth.Password) (user.User, error) {
+	usr, permissions, err := s.AccessService.GetUserByAuthAndAccess(ctx, name, password, s.targets)
+	if err != nil {
+		return user.User{}, err
+	}
+	s.permissions = permissions
+	return usr, nil
 }
 
 func (a *Authenticator) checkCreds(

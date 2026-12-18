@@ -51,6 +51,10 @@ type AccessService interface {
 	// GetUserByAuth returns the user with the given name and password.
 	GetUserByAuth(ctx context.Context, name coreuser.Name, password auth.Password) (coreuser.User, error)
 
+	// GetUserByAuthAndAccess authenticates a local user and reads the requested
+	// permissions from the same authoritative database snapshot.
+	GetUserByAuthAndAccess(context.Context, coreuser.Name, auth.Password, []permission.ID) (coreuser.User, map[permission.ID]permission.Access, error)
+
 	// GetUserByName returns the user with the given name.
 	GetUserByName(ctx context.Context, name coreuser.Name) (coreuser.User, error)
 

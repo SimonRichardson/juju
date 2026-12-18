@@ -167,7 +167,7 @@ func (w *trackedDBWorker) openDatabase(ctx context.Context) (*sql.DB, error) {
 		return nil, errors.Trace(err)
 	}
 
-	applyDBLimits(db)
+	applyDBLimits(db, w.namespace == coredatabase.ControllerNS)
 
 	// Ensure that foreign keys are enabled, as we rely on them for referential
 	// integrity.
@@ -555,8 +555,8 @@ func (r *report) Report(_ context.Context) map[string]any {
 // Set allows to set the report fields, guarded by a mutex.
 func (r *report) Set(f func(*report)) {
 	r.Lock()
+	defer r.Unlock()
 	f(r)
-	r.Unlock()
 }
 
 // jitter returns a duration that is the input interval with a random factor
@@ -566,24 +566,12 @@ func jitter(interval time.Duration, factor float64) time.Duration {
 	return time.Duration(float64(interval) * (1 + factor*(2*rand.Float64()-1)))
 }
 
-func applyDBLimits(db *sql.DB) {
-	// Set the maximum number of idle and open connections to be the same and
-	// set to 3 (default is 0 for MaxOpenConns). From testing, it's better to
-	// have both set to the same value, and not setting these values can lead to
-	// a large number of open connections being created and not closed, which
-	// can lead to unbounded connections.
-	//
-	// If and when we change this number, be aware that a database will have 3
-	// connections per database, per dqlite App. So if we have 100 databases
-	// then that is 300 connections per dqlite App. Changing that number to
-	// match runtime.GOMAXPROCS will then be len(database) * runtime.GOMAXPROCS
-	// per dqlite App. This can lead to a lot of open connections, so be
-	// careful.
-	// If we ever move to sharding model databases across dqlite Apps,
-	// then this number can be increased, as the number of connections per
-	// dqlite App will be less because the number of databases per dqlite App
-	// will be less. Testing will need to be done to determine the best number
-	// for this.
-	db.SetMaxIdleConns(12)
-	db.SetMaxOpenConns(12)
+func applyDBLimits(db *sql.DB, controller bool) {
+	amount := 12
+	if controller {
+		amount = 48
+	}
+
+	db.SetMaxIdleConns(amount)
+	db.SetMaxOpenConns(amount)
 }
