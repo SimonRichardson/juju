@@ -247,7 +247,7 @@ ON CONFLICT(secret_id, unit_name) DO UPDATE SET
 		UnitName:        unitName,
 		CurrentRevision: md.CurrentRevision,
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := st.checkExists(ctx, tx, uri); err != nil {
 			return errors.Capture(err)
 		}
@@ -375,7 +375,7 @@ ON CONFLICT(secret_id) DO UPDATE SET
 		ApplicationUUID: applicationUUID,
 		UpdatedAt:       st.clock.Now().UTC(),
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, insertStmt, secretRef{ID: uri.ID}).Run()
 		if err != nil {
 			return errors.Errorf("inserting URI record for cross model secret %q: %w", uri, err)

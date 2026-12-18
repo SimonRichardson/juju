@@ -14,11 +14,13 @@ import (
 	"github.com/juju/tc"
 	"golang.org/x/net/context"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
 	usertesting "github.com/juju/juju/core/user/testing"
 	usererrors "github.com/juju/juju/domain/access/errors"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	"github.com/juju/juju/domain/keymanager"
 	keymanagerstate "github.com/juju/juju/domain/keymanager/state"
 	modelerrors "github.com/juju/juju/domain/model/errors"
@@ -679,6 +681,95 @@ func (s *userStateSuite) TestGetUserByAuth(c *tc.C) {
 	c.Check(u.CreatorName, tc.Equals, user.AdminUserName)
 	c.Check(u.CreatedAt, tc.NotNil)
 	c.Check(u.Disabled, tc.IsFalse)
+}
+
+func (s *userStateSuite) TestGetUserByAuthAndAccess(c *tc.C) {
+	runner := &authCountingTxnRunner{TxnRunner: s.TxnRunner()}
+	st := NewUserState(func(context.Context) (coredatabase.TxnRunner, error) {
+		return runner, nil
+	}, clock.WallClock)
+	name := usertesting.GenNewName(c, "admin")
+	userUUID := tc.Must(c, user.NewUUID)
+	salt := tc.Must(c, auth.NewSalt)
+	hash, err := auth.HashPassword(auth.NewPassword("password"), salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.AddUserWithPasswordHash(c.Context(), userUUID, name, "Admin",
+		userUUID, s.controllerLoginAccess(), hash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "test-model")
+	ps := NewPermissionState(s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c))
+	_, err = ps.CreatePermission(c.Context(), uuid.MustNewUUID(), permission.UserAccessSpec{
+		User: name,
+		AccessSpec: permission.AccessSpec{
+			Target: permission.ID{Key: modelUUID.String(), ObjectType: permission.Model},
+			Access: permission.ReadAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	runner.calls = 0
+	usr, grants, err := st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"),
+		[]string{s.controllerUUID, modelUUID.String(), "missing-target"})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(usr.UUID, tc.Equals, userUUID)
+	c.Check(grants, tc.DeepEquals, map[string]permission.Access{
+		s.controllerUUID:   permission.LoginAccess,
+		modelUUID.String(): permission.ReadAccess,
+	})
+	c.Check(runner.calls, tc.Equals, 1)
+
+	// Permissions are read anew on the next login, including revoked grants.
+	err = ps.DeletePermission(c.Context(), name, permission.ID{Key: modelUUID.String(), ObjectType: permission.Model})
+	c.Assert(err, tc.ErrorIsNil)
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"), []string{modelUUID.String()})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(grants, tc.HasLen, 0)
+
+	// Authentication failures must not expose the fetched permission snapshot.
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("wrong"), []string{s.controllerUUID})
+	c.Assert(err, tc.ErrorIs, usererrors.UserUnauthorized)
+	c.Check(grants, tc.IsNil)
+	err = st.RemoveUser(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+	_, grants, err = st.GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"), []string{s.controllerUUID})
+	c.Assert(err, tc.ErrorIs, usererrors.UserNotFound)
+	c.Check(grants, tc.IsNil)
+}
+
+type authCountingTxnRunner struct {
+	coredatabase.TxnRunner
+	calls int
+}
+
+func (r *authCountingTxnRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	r.calls++
+	return r.TxnRunner.Txn(ctx, fn)
+}
+
+func (s *userStateSuite) TestGetUserByAuthRemovedUser(c *tc.C) {
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name := usertesting.GenNewName(c, "bob")
+	removedUUID := tc.Must(c, user.NewUUID)
+	salt := tc.Must(c, auth.NewSalt)
+	passwordHash, err := auth.HashPassword(auth.NewPassword("password"), salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.AddUserWithPasswordHash(c.Context(), removedUUID, name, "Bob",
+		removedUUID, s.controllerLoginAccess(), passwordHash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.RemoveUser(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = st.GetUserByAuth(c.Context(), name, auth.NewPassword("password"))
+	c.Assert(err, tc.ErrorIs, usererrors.UserNotFound)
+
+	// A removed user with the same name must not shadow the active user.
+	activeUUID := tc.Must(c, user.NewUUID)
+	err = st.AddUserWithPasswordHash(c.Context(), activeUUID, name, "New Bob",
+		activeUUID, s.controllerLoginAccess(), passwordHash, salt)
+	c.Assert(err, tc.ErrorIsNil)
+	activeUser, err := st.GetUserByAuth(c.Context(), name, auth.NewPassword("password"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activeUser.UUID, tc.Equals, activeUUID)
+	c.Check(activeUser.DisplayName, tc.Equals, "New Bob")
 }
 
 // TestGetUserByAuthWithInvalidSalt asserts that we correctly send an
@@ -1673,6 +1764,208 @@ func (s *userStateSuite) TestUpdateLastModelLoginModelNotFound(c *tc.C) {
 	err = st.UpdateLastModelLogin(c.Context(), name, badModelUUID, time.Time{})
 	c.Assert(err, tc.ErrorMatches, ".*model not found.*")
 	c.Assert(err, tc.ErrorIs, modelerrors.NotFound)
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsBatch(c *tc.C) {
+	model1 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-1")
+	model2 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-2")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	alice, aliceUUID := s.addTestUser(c, st, "alice")
+	bob, _ := s.addTestUser(c, st, "bob")
+	removed, _ := s.addTestUser(c, st, "removed")
+	c.Assert(st.RemoveUser(c.Context(), removed), tc.ErrorIsNil)
+	external := usertesting.GenNewName(c, "external@external")
+	c.Assert(st.AddUser(c.Context(), tc.Must(c, user.NewUUID), external, "External", true, aliceUUID), tc.ErrorIsNil)
+	loginTime := time.Date(2026, time.December, 15, 12, 0, 0, 123456789, time.UTC)
+	expected := []accessinternal.ModelLastLogin{
+		{ModelUUID: model1.String(), UserName: alice.Name(), Time: loginTime},
+		{ModelUUID: model1.String(), UserName: bob.Name(), Time: loginTime.Add(time.Second)},
+		{ModelUUID: model2.String(), UserName: alice.Name(), Time: loginTime.Add(time.Minute)},
+		{ModelUUID: model2.String(), UserName: external.Name(), Time: loginTime.Add(2 * time.Minute)},
+	}
+	logins := append([]accessinternal.ModelLastLogin{}, expected...)
+	logins = append(logins,
+		accessinternal.ModelLastLogin{ModelUUID: model1.String(), UserName: "missing", Time: loginTime},
+		accessinternal.ModelLastLogin{ModelUUID: tc.Must(c, coremodel.NewUUID).String(), UserName: alice.Name(), Time: loginTime},
+		accessinternal.ModelLastLogin{ModelUUID: model1.String(), UserName: removed.Name(), Time: loginTime},
+	)
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	expectedResults := []accessinternal.ModelLastLoginResult{
+		{ModelUUID: model1.String(), UserName: alice.Name()},
+		{ModelUUID: model1.String(), UserName: bob.Name()},
+		{ModelUUID: model2.String(), UserName: alice.Name()},
+		{ModelUUID: model2.String(), UserName: external.Name()},
+	}
+	for _, login := range logins[len(expected):] {
+		expectedResults = append(expectedResults, accessinternal.ModelLastLoginResult{
+			ModelUUID: login.ModelUUID, UserName: login.UserName, Dropped: true,
+		})
+	}
+	c.Check(results, tc.SameContents, expectedResults)
+	for _, login := range expected {
+		name, err := user.NewName(login.UserName)
+		c.Assert(err, tc.ErrorIsNil)
+		times, err := st.LastModelLogins(c.Context(), name, []coremodel.UUID{coremodel.UUID(login.ModelUUID)})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(times[coremodel.UUID(login.ModelUUID)], tc.Equals, login.Time)
+	}
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsMissingUser(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-missing-user")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	logins := []accessinternal.ModelLastLogin{
+		{ModelUUID: modelUUID.String(), UserName: "missing", Time: time.Now()},
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.DeepEquals, []accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: "missing", Dropped: true},
+	})
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsMissingModel(c *tc.C) {
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name, _ := s.addTestUser(c, st, "alice")
+	logins := []accessinternal.ModelLastLogin{
+		{ModelUUID: tc.Must(c, coremodel.NewUUID).String(), UserName: name.Name(), Time: time.Now()},
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.DeepEquals, []accessinternal.ModelLastLoginResult{
+		{ModelUUID: logins[0].ModelUUID, UserName: name.Name(), Dropped: true},
+	})
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsDropsMissingModelUsers(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-drop-model")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name, _ := s.addTestUser(c, st, "alice")
+	missingModel := tc.Must(c, coremodel.NewUUID).String()
+	valid := accessinternal.ModelLastLogin{
+		ModelUUID: modelUUID.String(), UserName: name.Name(), Time: time.Now().UTC(),
+	}
+	logins := []accessinternal.ModelLastLogin{valid}
+	for range 20 {
+		logins = append(logins, accessinternal.ModelLastLogin{
+			ModelUUID: missingModel, UserName: "missing", Time: valid.Time,
+		})
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	expectedResults := []accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+	}
+	for range 20 {
+		expectedResults = append(expectedResults, accessinternal.ModelLastLoginResult{
+			ModelUUID: missingModel, UserName: "missing", Dropped: true,
+		})
+	}
+	c.Check(results, tc.SameContents, expectedResults)
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsDuplicateEntriesDoNotMoveBackwards(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-duplicates")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name, _ := s.addTestUser(c, st, "alice")
+	latest := time.Now().UTC()
+	logins := []accessinternal.ModelLastLogin{
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest},
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest.Add(-time.Second)},
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest},
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.DeepEquals, []accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+	})
+	times, err := st.LastModelLogins(c.Context(), name, []coremodel.UUID{modelUUID})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(times[modelUUID], tc.Equals, latest)
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsPreservesNewerTime(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-newer")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name, _ := s.addTestUser(c, st, "alice")
+	latest := time.Date(2026, time.December, 15, 12, 0, 0, 0, time.FixedZone("offset", 3600))
+	c.Assert(st.UpdateLastModelLogin(c.Context(), name, modelUUID, latest), tc.ErrorIsNil)
+	older := []accessinternal.ModelLastLogin{
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest.Add(-time.Minute).UTC()},
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), older)
+	c.Assert(err, tc.ErrorIsNil)
+	expectedResults := []accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+	}
+	c.Check(results, tc.DeepEquals, expectedResults)
+	times, err := st.LastModelLogins(c.Context(), name, []coremodel.UUID{modelUUID})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(times[modelUUID], tc.Equals, latest.UTC())
+
+	newer := []accessinternal.ModelLastLogin{
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest.Add(time.Minute).UTC()},
+	}
+	results, err = st.UpdateLastModelLogins(c.Context(), newer)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.DeepEquals, expectedResults)
+	times, err = st.LastModelLogins(c.Context(), name, []coremodel.UUID{modelUUID})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(times[modelUUID], tc.Equals, newer[0].Time)
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsRollback(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-rollback")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	alice, _ := s.addTestUser(c, st, "alice")
+	bob, _ := s.addTestUser(c, st, "bob")
+	_, err := s.DB().Exec(`
+CREATE TRIGGER reject_login_batch BEFORE INSERT ON model_last_login
+WHEN NEW.time > '2030-01-01'
+BEGIN
+    SELECT RAISE(ABORT, 'batch rejected');
+END`)
+	c.Assert(err, tc.ErrorIsNil)
+	results, err := st.UpdateLastModelLogins(c.Context(), []accessinternal.ModelLastLogin{
+		{ModelUUID: tc.Must(c, coremodel.NewUUID).String(), UserName: "missing", Time: time.Now()},
+		{ModelUUID: modelUUID.String(), UserName: alice.Name(), Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{ModelUUID: modelUUID.String(), UserName: bob.Name(), Time: time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)},
+	})
+	c.Check(err, tc.NotNil)
+	c.Check(results, tc.HasLen, 0)
+	times, err := st.LastModelLogins(c.Context(), alice, []coremodel.UUID{modelUUID})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(times, tc.HasLen, 0)
+}
+
+func (s *userStateSuite) TestUpdateLastModelLoginsSkipsEqualOrNewerTimes(c *tc.C) {
+	modelUUID := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "batch-logins-skip-write")
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name, _ := s.addTestUser(c, st, "alice")
+	latest := time.Date(2026, time.December, 15, 12, 0, 0, 0, time.UTC)
+	c.Assert(st.UpdateLastModelLogin(c.Context(), name, modelUUID, latest), tc.ErrorIsNil)
+	for _, query := range []string{
+		`CREATE TRIGGER reject_login_insert BEFORE INSERT ON model_last_login
+BEGIN SELECT RAISE(ABORT, 'unexpected insert'); END`,
+		`CREATE TRIGGER reject_login_update BEFORE UPDATE ON model_last_login
+BEGIN SELECT RAISE(ABORT, 'unexpected update'); END`,
+	} {
+		_, err := s.DB().Exec(query)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+	logins := []accessinternal.ModelLastLogin{
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest.Add(-time.Second)},
+		{ModelUUID: modelUUID.String(), UserName: name.Name(), Time: latest},
+	}
+	results, err := st.UpdateLastModelLogins(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.DeepEquals, []accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+		{ModelUUID: modelUUID.String(), UserName: name.Name()},
+	})
 }
 
 func (s *userStateSuite) TestLastModelLogin(c *tc.C) {

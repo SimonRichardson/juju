@@ -288,6 +288,18 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 			Macaroons:     req.Macaroons,
 			BakeryVersion: req.BakeryVersion,
 		}
+		if result.userLogin {
+			authParams.LoginTargets = []permission.ID{{
+				ObjectType: permission.Controller,
+				Key:        a.srv.shared.controllerUUID,
+			}}
+			if !result.controllerOnlyLogin {
+				authParams.LoginTargets = append(authParams.LoginTargets, permission.ID{
+					ObjectType: permission.Model,
+					Key:        a.root.modelUUID.String(),
+				})
+			}
+		}
 
 		authenticated := false
 		for _, authenticator := range a.srv.loginAuthenticators {
@@ -303,7 +315,10 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 			}
 
 			authenticated = true
-			a.root.authInfo = authInfo
+			// Later RPCs must query current permissions through the delegator.
+			rootAuthInfo := authInfo
+			rootAuthInfo.LoginPermissions = nil
+			a.root.authInfo = rootAuthInfo
 			// Token and macaroon logins do not necessarily carry an AuthTag in the
 			// request. Without the authenticated identity here, maintenance
 			// restrictions receive a nil tag and treat the login as anonymous,
@@ -346,6 +361,7 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 	if result.userLogin {
 		var err error
 		result.userInfo, err = a.checkUserPermissions(ctx, authInfo, result.controllerOnlyLogin)
+		authInfo.LoginPermissions = nil
 		if err != nil {
 			return nil, errors.Trace(err)
 		}
@@ -556,7 +572,7 @@ func (a *admin) checkUserPermissions(
 		return nil, fmt.Errorf("establishing user tag from authenticated user entity")
 	}
 
-	controllerAccess, err := authInfo.SubjectPermissions(ctx, permission.ID{
+	controllerAccess, err := loginSubjectPermissions(ctx, authInfo, permission.ID{
 		ObjectType: permission.Controller,
 		Key:        a.srv.shared.controllerUUID,
 	})
@@ -574,7 +590,7 @@ func (a *admin) checkUserPermissions(
 		// admin.
 
 		var err error
-		modelAccess, err = authInfo.SubjectPermissions(ctx, permission.ID{
+		modelAccess, err = loginSubjectPermissions(ctx, authInfo, permission.ID{
 			ObjectType: permission.Model,
 			Key:        a.root.modelUUID.String(),
 		})
@@ -605,6 +621,20 @@ func (a *admin) checkUserPermissions(
 		ControllerAccess: string(controllerAccess),
 		ModelAccess:      string(modelAccess),
 	}, nil
+}
+
+func loginSubjectPermissions(ctx context.Context, authInfo authentication.AuthInfo, target permission.ID) (permission.Access, error) {
+	if authInfo.LoginPermissions == nil {
+		return authInfo.SubjectPermissions(ctx, target)
+	}
+	if err := ctx.Err(); err != nil {
+		return permission.NoAccess, errors.Trace(err)
+	}
+	access := authInfo.LoginPermissions[target]
+	if access == permission.NoAccess {
+		return permission.NoAccess, accesserrors.PermissionNotFound
+	}
+	return access, nil
 }
 
 type facadeFilterFunc func(name string) bool

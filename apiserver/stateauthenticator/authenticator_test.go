@@ -15,9 +15,12 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/apiserver/authentication"
+	apiservererrors "github.com/juju/juju/apiserver/errors"
 	"github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/permission"
 	coreuser "github.com/juju/juju/core/user"
 	coreusertesting "github.com/juju/juju/core/user/testing"
+	accesserrors "github.com/juju/juju/domain/access/errors"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/testing"
 )
@@ -32,6 +35,7 @@ type agentAuthenticatorSuite struct {
 	agentPasswordService       *MockAgentPasswordService
 	controllerConfigService    *MockControllerConfigService
 	accessService              *MockAccessService
+	userTimeUpdater            *MockUserTimeUpdater
 	macaroonService            *MockMacaroonService
 }
 
@@ -47,6 +51,110 @@ func (s *agentAuthenticatorSuite) TestAuthenticateLoginRequestHandleNotSupported
 
 	_, err := s.authenticator.AuthenticateLoginRequest(c.Context(), "", "", authentication.AuthParams{Token: "token"})
 	c.Assert(err, tc.ErrorIs, errors.NotSupported)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsUpdatesUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	for _, tag := range []names.UserTag{
+		names.NewUserTag("alice"),
+		names.NewUserTag("alice@external"),
+	} {
+		s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+		s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), coreuser.NameFromTag(tag), modelUUID).Return(nil)
+
+		info, err := s.authenticator.checkCreds(c.Context(), modelUUID, authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Tag, tc.Equals, tag)
+		c.Check(info.IsExternallyAuthenticated, tc.Equals, !tag.IsLocal())
+	}
+}
+
+func (s *agentAuthenticatorSuite) TestLoginReadsCredentialsAndPermissionsTogether(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	tag := names.NewUserTag("alice")
+	name := coreuser.NameFromTag(tag)
+	target := permission.ID{Key: "controller", ObjectType: permission.Controller}
+	grants := map[permission.ID]permission.Access{target: permission.LoginAccess}
+	s.agentPasswordServiceGetter.EXPECT().GetAgentPasswordServiceForModel(c.Context(), modelUUID).Return(s.agentPasswordService, nil).Times(2)
+	s.agentAuthenticatorGetter.EXPECT().AuthenticatorForModel(s.agentPasswordService).Return(s.entityAuthenticator).Times(2)
+	s.accessService.EXPECT().GetUserByAuthAndAccess(c.Context(), name, auth.NewPassword("password"), []permission.ID{target}).Return(
+		coreuser.User{Name: name}, grants, nil)
+	s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), name, modelUUID).Return(nil)
+	info, err := s.authenticator.AuthenticateLoginRequest(c.Context(), "", modelUUID, authentication.AuthParams{
+		AuthTag: tag, Credentials: "password", LoginTargets: []permission.ID{target},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.LoginPermissions, tc.DeepEquals, grants)
+	c.Check(info.Tag, tc.Equals, tag)
+
+	// Another login on the same authenticator must get its own snapshot.
+	otherTag := names.NewUserTag("bob")
+	otherName := coreuser.NameFromTag(otherTag)
+	otherGrants := map[permission.ID]permission.Access{target: permission.NoAccess}
+	s.accessService.EXPECT().GetUserByAuthAndAccess(c.Context(), otherName, auth.NewPassword("other-password"), []permission.ID{target}).Return(
+		coreuser.User{Name: otherName}, otherGrants, nil)
+	s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), otherName, modelUUID).Return(nil)
+	otherInfo, err := s.authenticator.AuthenticateLoginRequest(c.Context(), "", modelUUID, authentication.AuthParams{
+		AuthTag: otherTag, Credentials: "other-password", LoginTargets: []permission.ID{target},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(otherInfo.LoginPermissions, tc.DeepEquals, otherGrants)
+	c.Check(info.LoginPermissions, tc.DeepEquals, grants)
+
+	// Subsequent permission questions must use the authoritative delegator.
+	s.accessService.EXPECT().ReadUserAccessLevelForTarget(c.Context(), name, target).Return(permission.NoAccess, accesserrors.AccessNotFound)
+	_, err = info.SubjectPermissions(c.Context(), target)
+	c.Assert(err, tc.ErrorIs, accesserrors.PermissionNotFound)
+}
+
+func (s *agentAuthenticatorSuite) TestLoginCombinedReadRejectsDisabledUser(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	tag := names.NewUserTag("alice")
+	target := permission.ID{Key: "controller", ObjectType: permission.Controller}
+	s.agentPasswordServiceGetter.EXPECT().GetAgentPasswordServiceForModel(c.Context(), modelUUID).Return(s.agentPasswordService, nil)
+	s.agentAuthenticatorGetter.EXPECT().AuthenticatorForModel(s.agentPasswordService).Return(s.entityAuthenticator)
+	s.accessService.EXPECT().GetUserByAuthAndAccess(c.Context(), coreuser.NameFromTag(tag), auth.NewPassword("password"), []permission.ID{target}).Return(
+		coreuser.User{Disabled: true}, map[permission.ID]permission.Access{target: permission.SuperuserAccess}, nil)
+	info, err := s.authenticator.AuthenticateLoginRequest(c.Context(), "", modelUUID, authentication.AuthParams{
+		AuthTag: tag, Credentials: "password", LoginTargets: []permission.ID{target},
+	})
+	c.Assert(err, tc.ErrorIs, apiservererrors.ErrUnauthorized)
+	c.Check(info.LoginPermissions, tc.IsNil)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsUserTimeErrorDoesNotFailLogin(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	tag := names.NewUserTag("alice")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+	s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), coreuser.NameFromTag(tag), modelUUID).Return(errors.New("update failed"))
+
+	info, err := s.authenticator.checkCreds(c.Context(), modelUUID, authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Tag, tc.Equals, tag)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsFailedAuthenticationDoesNotUpdateUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	expected := errors.New("authentication failed")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(nil, expected)
+
+	_, err := s.authenticator.checkCreds(c.Context(), tc.Must(c, model.NewUUID), authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Check(err, tc.ErrorIs, expected)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsAgentDoesNotUpdateUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	tag := names.NewControllerAgentTag("0")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+
+	info, err := s.authenticator.checkCreds(c.Context(), tc.Must(c, model.NewUUID), authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Tag, tc.Equals, tag)
+	c.Check(info.Controller, tc.IsTrue)
 }
 
 func (s *agentAuthenticatorSuite) TestAuthenticatorForTag(c *tc.C) {
@@ -159,6 +267,7 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.controllerConfigService.EXPECT().ControllerConfig(gomock.Any()).Return(testing.FakeControllerConfig(), nil).AnyTimes()
 
 	s.accessService = NewMockAccessService(ctrl)
+	s.userTimeUpdater = NewMockUserTimeUpdater(ctrl)
 
 	s.macaroonService = NewMockMacaroonService(ctrl)
 	s.macaroonService.EXPECT().GetUserRootKeyBacking().Return(NewMockContextBacking(ctrl)).MinTimes(1)
@@ -171,6 +280,7 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.controllerConfigService,
 		s.agentPasswordServiceGetter,
 		s.accessService,
+		s.userTimeUpdater,
 		s.macaroonService,
 		s.agentAuthenticatorGetter,
 		clock.WallClock,

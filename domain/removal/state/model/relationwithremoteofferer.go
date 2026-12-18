@@ -9,6 +9,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/removal"
 	"github.com/juju/juju/internal/errors"
 )
@@ -135,7 +136,7 @@ func (st *State) RelationWithRemoteOffererScheduleRemoval(ctx context.Context, r
 		return errors.Errorf("preparing remote relation removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("scheduling remote relation removal: %w", err)
@@ -216,7 +217,7 @@ WHERE  application_uuid = $entityUUID.uuid
 		return errors.Errorf("preparing remote relation unit deletion: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var synthAppUUID entityUUID
 		err = tx.Query(ctx, getSyntheticAppUUIDStmt, remoteRelationUUID).Get(&synthAppUUID)
 		if err != nil {

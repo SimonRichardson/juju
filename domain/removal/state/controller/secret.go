@@ -13,6 +13,7 @@ import (
 	"github.com/canonical/sqlair"
 
 	"github.com/juju/juju/cloud"
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/domain/credential"
@@ -93,7 +94,7 @@ func (st *State) RemoveSecretBackendReference(ctx context.Context, revisionIDs .
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.removeSecretBackendReferenceForRevisions(ctx, tx, revisionIDs...)
 		return errors.Capture(err)
 	})

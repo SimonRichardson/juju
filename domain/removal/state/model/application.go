@@ -11,6 +11,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	"github.com/juju/juju/domain/life"
 	"github.com/juju/juju/domain/removal"
@@ -242,7 +243,7 @@ func (st *State) ApplicationScheduleRemoval(
 		return errors.Errorf("preparing application removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("scheduling application removal: %w", err)
@@ -380,7 +381,7 @@ AND    life_id = 1`, applicationUUID)
 		return errors.Errorf("preparing application life update: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		aLife, err := st.getApplicationLife(ctx, tx, aUUID)
 		if err != nil {
 			return errors.Errorf("getting application life: %w", err)

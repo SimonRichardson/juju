@@ -442,7 +442,7 @@ ON CONFLICT (uuid, node_id) DO NOTHING;
 		return errors.Errorf("preparing insert placement hint statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var uuid selector
 		if err := tx.Query(ctx, selectQuery, arg).Get(&uuid); errors.Is(err, sqlair.ErrNoRows) {
 			return objectstoreerrors.ErrNotFound
@@ -638,7 +638,7 @@ VALUES ($dbSetPhaseInfo.*);
 		return errors.Errorf("preparing insert statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Step 1: Read the current active drain phase within this txn.
 		var phaseInfo dbGetPhaseInfo
 		err := tx.Query(ctx, selectStmt).Get(&phaseInfo)

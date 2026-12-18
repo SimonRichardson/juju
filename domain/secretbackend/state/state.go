@@ -930,7 +930,7 @@ WHERE uuid = $M.uuid`, sqlair.M{}, SecretBackendRotationRow{})
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check if the secret backend exists.
 		var sb SecretBackendRotationRow
 		err := tx.Query(ctx, getStmt, sqlair.M{"uuid": backendID}).Get(&sb)

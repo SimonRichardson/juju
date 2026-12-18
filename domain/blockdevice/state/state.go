@@ -312,7 +312,7 @@ func (st *State) UpdateBlockDevicesForMachine(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.checkMachineNotDead(ctx, tx, machineUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -530,7 +530,7 @@ func (st *State) CreateBlockDevice(
 	devices := map[blockdevice.BlockDeviceUUID]coreblockdevice.BlockDevice{
 		uuid: device,
 	}
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.checkMachineNotDead(ctx, tx, machineUUID)
 		if err != nil {
 			return errors.Capture(err)

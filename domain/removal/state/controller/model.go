@@ -9,6 +9,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/life"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/domain/modelmigration"
@@ -75,7 +76,7 @@ func (st *State) EnsureModelNotAliveUnlessMigrating(ctx context.Context, modelUU
 		return errors.Errorf("preparing update model life query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if migrating, err := st.isModelMigrating(ctx, tx, modelUUID); err != nil {
 			return errors.Errorf("checking migration import claim: %w", err)
 		} else if migrating {
@@ -175,7 +176,7 @@ AND    phase_type_id = (SELECT id FROM importing_phase)`, abort)
 	if err != nil {
 		return errors.Errorf("preparing import claim abort transition: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if l, err := st.getModelLife(ctx, tx, mUUID); err != nil {
 			return errors.Errorf("getting migrating model life: %w", err)
 		} else if l == life.Dead {
@@ -219,7 +220,7 @@ AND    life_id = 1`, modelUUID)
 	if err != nil {
 		return errors.Errorf("preparing model life update: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if l, err := st.getModelLife(ctx, tx, mUUID); err != nil {
 			return errors.Errorf("getting model life: %w", err)
 		} else if l == life.Dead {
@@ -274,7 +275,7 @@ WHERE grant_on = $entityUUID.uuid;
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		mLife, err := st.getModelLife(ctx, tx, modelUUIDParam.UUID)
 		if err != nil {
 			return errors.Errorf("getting model life: %w", err)

@@ -90,7 +90,7 @@ SET value = $tracingConfigEntry.value
 		})
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if len(deletions) > 0 {
 			if err := tx.Query(ctx, deleteStmt, tracingKeys(deletions)).Run(); err != nil {
 				return errors.Errorf("deleting charm tracing configs: %w", err)

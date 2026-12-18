@@ -217,7 +217,7 @@ SET    target_version = $setControllerTargetVersion.target_version
 	}
 
 	var outcome sqlair.Outcome
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return tx.Query(ctx, stmt, toVersionInput).Get(&outcome)
 	})
 	if err != nil {

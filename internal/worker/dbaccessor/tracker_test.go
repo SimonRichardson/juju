@@ -405,6 +405,49 @@ func (s *trackedDBWorkerSuite) TestWorkerRunReusesPreparedContextForRetries(c *t
 	workertest.CleanKill(c, w)
 }
 
+func (s *trackedDBWorkerSuite) TestWorkerRunReleasesCompletedContext(c *tc.C) {
+	s.testWorkerReleasesCompletedContext(c, false)
+}
+
+func (s *trackedDBWorkerSuite) TestWorkerRunNoRetryReleasesCompletedContext(c *tc.C) {
+	s.testWorkerReleasesCompletedContext(c, true)
+}
+
+func (s *trackedDBWorkerSuite) testWorkerReleasesCompletedContext(c *tc.C, noRetry bool) {
+	defer s.setupMocks(c).Finish()
+	s.expectClock()
+	defer s.expectTimer(0)()
+	s.dbApp.EXPECT().Open(gomock.Any(), "controller").Return(s.DB(), nil)
+
+	w, err := s.newTrackedDBWorker(c, defaultPingDBFunc)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.CleanKill(c, w)
+
+	worker := w.(*trackedDBWorker)
+	run := worker.run
+	if noRetry {
+		run = worker.runNoRetry
+	}
+	parent := context.WithValue(c.Context(), struct{}{}, "parent value")
+	for _, callbackErr := range []error{nil, errors.New("callback failure")} {
+		var operationContext context.Context
+		err := run(parent, func(ctx context.Context, _ *sqlair.DB) error {
+			operationContext = ctx
+			c.Check(ctx.Err(), tc.ErrorIsNil)
+			c.Check(ctx.Value(struct{}{}), tc.Equals, "parent value")
+			return callbackErr
+		})
+		if callbackErr == nil {
+			c.Assert(err, tc.ErrorIsNil)
+		} else {
+			c.Check(err, tc.ErrorIs, callbackErr)
+		}
+		c.Assert(operationContext, tc.NotNil)
+		c.Check(operationContext.Err(), tc.ErrorIs, context.Canceled)
+		c.Check(parent.Err(), tc.ErrorIsNil)
+	}
+}
+
 func (s *trackedDBWorkerSuite) TestWorkerAttemptsToVerifyDB(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

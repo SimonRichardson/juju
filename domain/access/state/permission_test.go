@@ -447,7 +447,54 @@ func (s *permissionStateSuite) TestReadUserAccessLevelForTarget(c *tc.C) {
 	readUserAccessType, err := st.ReadUserAccessLevelForTarget(c.Context(), name, target)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Assert(readUserAccessType, tc.Equals, corepermission.AddModelAccess)
+	c.Check(readUserAccessType, tc.Equals, corepermission.AddModelAccess)
+}
+
+func (s *permissionStateSuite) TestReadUserAccessLevelForTargetOtherPermissions(c *tc.C) {
+	st := NewPermissionState(s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c))
+	target := corepermission.ID{
+		Key:        "test-cloud",
+		ObjectType: corepermission.Cloud,
+	}
+	// A grant to another user on this target must not grant Bob access.
+	_, err := st.CreatePermission(c.Context(), uuid.MustNewUUID(), corepermission.UserAccessSpec{
+		User: usertesting.GenNewName(c, "sue"),
+		AccessSpec: corepermission.AccessSpec{
+			Target: target,
+			Access: corepermission.AdminAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	name := usertesting.GenNewName(c, "bob")
+	// A grant to Bob on a different target must not grant access here.
+	_, err = st.CreatePermission(c.Context(), uuid.MustNewUUID(), corepermission.UserAccessSpec{
+		User: name,
+		AccessSpec: corepermission.AccessSpec{
+			Target: corepermission.ID{
+				Key:        "another-cloud",
+				ObjectType: corepermission.Cloud,
+			},
+			Access: corepermission.AdminAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	accessLevel, err := st.ReadUserAccessLevelForTarget(c.Context(), name, target)
+	c.Assert(err, tc.ErrorIs, accesserrors.AccessNotFound)
+	c.Check(accessLevel, tc.Equals, corepermission.NoAccess)
+
+	_, err = st.CreatePermission(c.Context(), uuid.MustNewUUID(), corepermission.UserAccessSpec{
+		User: name,
+		AccessSpec: corepermission.AccessSpec{
+			Target: target,
+			Access: corepermission.AddModelAccess,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	accessLevel, err = st.ReadUserAccessLevelForTarget(c.Context(), name, target)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(accessLevel, tc.Equals, corepermission.AddModelAccess)
 }
 
 func (s *permissionStateSuite) TestReadUserAccessLevelForTargetExternalUser(c *tc.C) {

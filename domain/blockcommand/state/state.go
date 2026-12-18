@@ -56,7 +56,7 @@ func (s *State) SetBlock(ctx context.Context, blockType int8, message string) er
 		return errors.Errorf("preparing block command statement: %w", err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		if err := tx.Query(ctx, stmt, bc).Get(&outcome); database.IsErrConstraintPrimaryKey(err) || database.IsErrConstraintUnique(err) {
 			return blockcommanderrors.AlreadyExists
@@ -93,7 +93,7 @@ func (s *State) RemoveBlock(ctx context.Context, blockType int8) error {
 		return errors.Errorf("preparing block command statement: %w", err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		if err := tx.Query(ctx, stmt, bc).Get(&outcome); err != nil {
 			return errors.Errorf("deleting block command: %w", err)
@@ -126,7 +126,7 @@ func (s *State) RemoveAllBlocks(ctx context.Context) error {
 		return errors.Errorf("preparing block command deletion: %w", err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt).Run(); err != nil {
 			return errors.Errorf("deleting block command: %w", err)
 		}

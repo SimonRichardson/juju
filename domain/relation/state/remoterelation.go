@@ -10,6 +10,7 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/quota"
@@ -32,7 +33,7 @@ func (st *State) SetRemoteRelationSuspendedState(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkRelationExistsByUUID(ctx, tx, relationUUID)
 		if err != nil {
 			return errors.Errorf("checking relation exists: %w", err)
@@ -76,7 +77,7 @@ func (st *State) SetRelationErrorStatus(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkRelationExistsByUUID(ctx, tx, relationUUID)
 		if err != nil {
 			return errors.Errorf("checking relation exists: %w", err)
@@ -256,7 +257,7 @@ AND    u.application_uuid = $entityUUID.uuid
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// We need to ensure that relation exists and it has entered scope
 		// before attempting to set the application settings. If however we're
 		// just setting the application settings, and no units have been

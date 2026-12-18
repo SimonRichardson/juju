@@ -63,7 +63,7 @@ SET password_hash = $entityPasswordHash.password_hash;
 		return errors.Errorf("preparing statement to set password hash: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var count count
 		if err := tx.Query(ctx, stmt, args).Get(&count); count.Count == 0 {
 			return errors.Errorf("controller node %q: %w", id, controllernodeerrors.NotFound)

@@ -102,7 +102,7 @@ WHERE  cidr IN ($cidrs[:])`, sp, cidrInput)
 		}
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coreDB.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var existing space
 		err := tx.Query(ctx, selectSpaceByNameStmt, sp).Get(&existing)
 		if err != nil && !errors.Is(err, sqlair.ErrNoRows) {
@@ -293,7 +293,7 @@ WHERE  uuid = $space.uuid;`, sp)
 		return errors.Errorf("preparing update space statement: %w", err)
 	}
 	var outcome sqlair.Outcome
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coreDB.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, sp).Get(&outcome)
 		if err != nil {
 			return errors.Errorf("updating space %q with name %q: %w", uuid, name, err)

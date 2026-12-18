@@ -14,9 +14,12 @@ import (
 
 	coreerrors "github.com/juju/juju/core/errors"
 	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/user"
+	"github.com/juju/juju/domain/access"
 	accesserrors "github.com/juju/juju/domain/access/errors"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/errors"
 )
@@ -163,6 +166,37 @@ func (s *UserService) GetUserByAuth(
 	}
 
 	return usr, nil
+}
+
+// GetUserByAuthAndAccess authenticates a local user and returns access to each
+// requested target from the same database snapshot. Missing grants are NoAccess.
+// The returned permissions are for this login only, not subsequent requests.
+func (s *UserService) GetUserByAuthAndAccess(ctx context.Context, name user.Name, password auth.Password, targets []permission.ID) (user.User, map[permission.ID]permission.Access, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+	defer password.Destroy()
+	if name.IsZero() || !name.IsLocal() {
+		return user.User{}, nil, errors.Errorf("expected local username: %w", accesserrors.UserNameNotValid)
+	}
+	if err := password.Validate(); err != nil {
+		return user.User{}, nil, errors.Capture(err)
+	}
+	keys := make([]string, len(targets))
+	for i, target := range targets {
+		if err := target.Validate(); err != nil {
+			return user.User{}, nil, errors.Errorf("validating permission target: %w", err)
+		}
+		keys[i] = target.Key
+	}
+	usr, grants, err := s.st.GetUserByAuthAndAccess(ctx, name, password, keys)
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("getting user %q and access: %w", name, err)
+	}
+	access := make(map[permission.ID]permission.Access, len(targets))
+	for _, target := range targets {
+		access[target] = grants[target.Key]
+	}
+	return usr, access, nil
 }
 
 // AddUser will add a new user to the database and return the UUID of the
@@ -382,31 +416,59 @@ func (s *UserService) DisableUserAuthentication(ctx context.Context, name user.N
 	return nil
 }
 
-// UpdateLastModelLogin will update the last login time for the user.
-// The following error types are possible from this function:
-// - [accesserrors.UserNameNotValid] when the username supplied is not valid.
-// - [accesserrors.UserNotFound] when the user cannot be found.
-// - [modelerrors.NotFound] if no model by the given modelUUID exists.
-func (s *UserService) UpdateLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID) error {
+// UpdateLastModelLogin persists a batch of user login times in UTC with second
+// precision. It identifies committed and dropped entries in one result slice.
+// Entries absent from the results remain pending.
+// Entries for unavailable users or models are dropped. A failed transaction
+// returns no committed or dropped entries. Invalid usernames or model UUIDs
+// reject the batch before persistence.
+func (s *UserService) UpdateLastModelLogin(ctx context.Context, logins map[coremodel.UUID]map[user.Name]time.Time) ([]access.ModelLastLoginResult, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if name.IsZero() {
-		return errors.Errorf("empty username: %w", accesserrors.UserNameNotValid)
+	var updates []accessinternal.ModelLastLogin
+	originalNames := make(map[string]user.Name)
+	for modelUUID, users := range logins {
+		if err := modelUUID.Validate(); err != nil {
+			return nil, errors.Errorf("invalid model UUID: %w", err)
+		}
+		for name, loginTime := range users {
+			if name.IsZero() {
+				return nil, errors.Errorf("empty username: %w", accesserrors.UserNameNotValid)
+			}
+			originalNames[name.Name()] = name
+			updates = append(updates, accessinternal.ModelLastLogin{
+				ModelUUID: modelUUID.String(),
+				UserName:  name.Name(),
+				Time:      loginTime.UTC().Truncate(time.Second),
+			})
+		}
 	}
 
-	if err := s.st.UpdateLastModelLogin(ctx, name, modelUUID, s.clock.Now().UTC()); err != nil {
-		return errors.Errorf("updating last login for user %q: %w", name, err)
+	if len(updates) == 0 {
+		return nil, nil
 	}
-	return nil
+	results, err := s.st.UpdateLastModelLogins(ctx, updates)
+	processed := make([]access.ModelLastLoginResult, 0, len(results))
+	for _, login := range results {
+		processed = append(processed, access.ModelLastLoginResult{
+			ModelUUID: coremodel.UUID(login.ModelUUID),
+			UserName:  originalNames[login.UserName],
+			Dropped:   login.Dropped,
+		})
+	}
+	if err != nil {
+		return processed, errors.Errorf("updating last model logins: %w", err)
+	}
+	return processed, nil
 }
 
-// SetLastModelLogin will set the last login time for the user to the given
-// value. The following error types are possible from this function:
+// ImportLastModelLogin imports the user's last login time for a model,
+// replacing any existing time. The following error types are possible:
 // [accesserrors.UserNameNotValid] when the username supplied is not valid.
 // [accesserrors.UserNotFound] when the user cannot be found.
 // [modelerrors.NotFound] if no model by the given modelUUID exists.
-func (s *UserService) SetLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, lastLogin time.Time) error {
+func (s *UserService) ImportLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, lastLogin time.Time) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
@@ -415,7 +477,7 @@ func (s *UserService) SetLastModelLogin(ctx context.Context, name user.Name, mod
 	}
 
 	if err := s.st.UpdateLastModelLogin(ctx, name, modelUUID, lastLogin); err != nil {
-		return errors.Errorf("setting last login for user %q: %w", name, err)
+		return errors.Errorf("importing last login for user %q: %w", name, err)
 	}
 	return nil
 }

@@ -1187,7 +1187,7 @@ UPDATE SET version = excluded.version, architecture_id = excluded.architecture_i
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.checkMachineNotDead(ctx, tx, machineUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -1250,7 +1250,7 @@ UPDATE agent_version SET stream_id = $agentVersionStream.stream_id
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, streamSet).Run()
 		if err != nil {
 			return errors.Errorf(
@@ -1296,7 +1296,7 @@ SET    target_version = $setAgentVersionTarget.target_version
 	}
 
 	preConditionVersionStr := preCondition.String()
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		currentAgentVersion := agentVersionTarget{}
 		err := tx.Query(ctx, checkAgentVersionStmt).Get(&currentAgentVersion)
 		if errors.Is(err, sqlair.ErrNoRows) {
@@ -1381,7 +1381,7 @@ SET    target_version = $setAgentVersionTargetStream.target_version,
 	}
 
 	preConditionVersionStr := preCondition.String()
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		currentAgentVersion := agentVersionTarget{}
 		err := tx.Query(ctx, checkAgentVersionStmt).Get(&currentAgentVersion)
 		if errors.Is(err, sqlair.ErrNoRows) {
@@ -1443,7 +1443,7 @@ SET    latest_version = $latestAgentVersion.latest_version
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		agentVersionInfo := agentVersionInfo{}
 		err := tx.Query(ctx, checkLatestAgentVersion).Get(&agentVersionInfo)
 		if errors.Is(err, sqlair.ErrNoRows) {
@@ -1528,7 +1528,7 @@ UPDATE SET version = excluded.version,
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check if unit exists and is not dead.
 		err := st.checkUnitNotDead(ctx, tx, uuid)
 		if err != nil {

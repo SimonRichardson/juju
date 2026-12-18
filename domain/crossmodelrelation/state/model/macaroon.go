@@ -9,6 +9,7 @@ import (
 	"github.com/canonical/sqlair"
 	"gopkg.in/macaroon.v2"
 
+	coredatabase "github.com/juju/juju/core/database"
 	crossmodelrelationerrors "github.com/juju/juju/domain/crossmodelrelation/errors"
 	"github.com/juju/juju/internal/errors"
 )
@@ -39,7 +40,7 @@ ON CONFLICT (relation_uuid) DO UPDATE SET macaroon = EXCLUDED.macaroon
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, arg).Run()
 		return errors.Capture(err)
 	}); err != nil {

@@ -185,7 +185,7 @@ VALUES ($secretReservation.*)`, secretReservation{})
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(tx.Query(ctx, insertStmt, reservations).Run())
 	})
 	return errors.Capture(err)
@@ -242,7 +242,7 @@ func (st State) ImportSecretWithRevisions(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := st.createSecretMetadata(ctx, tx, version, uri, metaParams); err != nil {
 			return errors.Errorf("importing secret metadata: %w", err)
 		}
@@ -398,7 +398,7 @@ func (st State) CreateUserSecret(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkUserSecretLabelExists(ctx, tx, secret.Label, uri.ID)
 		if err != nil {
 			return errors.Capture(err)
@@ -573,7 +573,7 @@ func (st State) CreateCharmApplicationSecret(ctx context.Context, version int, u
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkApplicationSecretLabelExists(ctx, tx, appUUID, secret.Label, uri.ID)
 		if err != nil {
 			return errors.Capture(err)
@@ -634,7 +634,7 @@ func (st State) CreateCharmUnitSecret(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkUnitSecretLabelExists(ctx, tx, unitUUID, secret.Label, uri.ID)
 		if err != nil {
 			return errors.Capture(err)
@@ -692,7 +692,7 @@ func (st State) UpdateSecret(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if secret.Label != nil && *secret.Label != "" {
 			if err := st.checkSecretLabelConflict(ctx, tx, uri, *secret.Label); err != nil {
 				return errors.Capture(err)
@@ -2488,7 +2488,7 @@ ON CONFLICT(secret_id, unit_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		isLocal, err := st.checkExistsIfLocal(ctx, tx, uri)
 		if err != nil {
 			return errors.Capture(err)
@@ -2830,7 +2830,7 @@ AND    (sp.subject_type_id <> $secretPermission.subject_type_id
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		perm := secretPermission{
 			SecretID: uri.ID,
 			RoleID:   params.RoleID,
@@ -3013,7 +3013,7 @@ AND    subject_uuid = $secretPermission.subject_uuid`
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if isLocal, err := st.checkExistsIfLocal(ctx, tx, uri); err != nil {
 			return errors.Capture(err)
 		} else if !isLocal {
@@ -3721,7 +3721,7 @@ func (st State) SecretRotated(ctx context.Context, uri *coresecrets.URI, next ti
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.upsertSecretNextRotateTime(ctx, tx, uri, next)
 		return errors.Capture(err)
 	})
@@ -3856,7 +3856,7 @@ WHERE revision_uuid = $revisionUUID.uuid`, input)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if valueRef != nil {
 			if err := st.upsertSecretValueRef(ctx, tx, input.UUID, valueRef); err != nil {
 				return errors.Capture(err)
@@ -4121,7 +4121,7 @@ func (st State) ScheduleUserSecretRemoval(
 		return errors.Errorf("preparing user secret removal job: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("inserting secret removal job: %w", err)
@@ -4149,7 +4149,7 @@ func (st State) ScheduleObsoleteUserSecretRevisionsPruning(ctx context.Context, 
 		return errors.Errorf("preparing obsolete user secret revisions pruning job: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, removalRec).Run(); err != nil {
 			return errors.Errorf("inserting obsolete user secret revisions pruning job: %w", err)
 		}

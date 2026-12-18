@@ -305,7 +305,7 @@ WHERE key IN ($deleteInput[:])`, deleteInput{})
 		return errors.Errorf("preparing set annotations query for model: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, deleteAnnotationsStmt, deleteInput(deletions)).Run(); err != nil {
 			return errors.Errorf("unsetting annotations for model: %w", err)
 		}
@@ -374,7 +374,7 @@ ON CONFLICT(uuid, key) DO UPDATE SET value=excluded.value
 		return errors.Errorf("preparing set charm annotations query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var annotationUUID annotationUUID
 		err = tx.Query(ctx, getStmt, args).Get(&annotationUUID)
 		if errors.Is(err, sqlair.ErrNoRows) {

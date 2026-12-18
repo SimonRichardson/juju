@@ -11,6 +11,7 @@ import (
 	"github.com/juju/collections/transform"
 
 	corecharm "github.com/juju/juju/core/charm"
+	coredatabase "github.com/juju/juju/core/database"
 	domainapplication "github.com/juju/juju/domain/application"
 	"github.com/juju/juju/domain/application/architecture"
 	"github.com/juju/juju/domain/application/charm"
@@ -248,7 +249,7 @@ WHERE uuid = $entityUUID.uuid;
 		return errors.Errorf("failed to prepare query: %w", err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := s.checkCharmExists(ctx, tx, id.String()); err != nil {
 			return errors.Capture(err)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
 	"github.com/juju/juju/domain/access"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/uuid"
 )
@@ -111,6 +112,10 @@ type UserState interface {
 	// an error that satisfies accesserrors.UserNotFound will be returned.
 	GetUserByAuth(context.Context, user.Name, auth.Password) (user.User, error)
 
+	// GetUserByAuthAndAccess reads credentials and direct target permissions
+	// from one database snapshot. Only local password logins use this method.
+	GetUserByAuthAndAccess(context.Context, user.Name, auth.Password, []string) (user.User, map[string]permission.Access, error)
+
 	// RemoveUser marks the user as removed. This obviates the ability of a user
 	// to function, but keeps the user retaining provenance, i.e. auditing.
 	// RemoveUser will also remove any credentials and activation codes for the
@@ -143,12 +148,20 @@ type UserState interface {
 	// satisfies accesserrors.UserNotFound.
 	DisableUserAuthentication(context.Context, user.Name) error
 
-	// UpdateLastModelLogin will update the last login time for the user.
+	// UpdateLastModelLogin sets the last login time for the user during model
+	// import, replacing any existing time. It is only used for importing login
+	// timestamps; normal login updates use UpdateLastModelLogins.
 	// The following error types are possible from this function:
 	// - accesserrors.UserNameNotValid: When the username is not valid.
 	// - accesserrors.UserNotFound: When the user cannot be found.
 	// - modelerrors.NotFound: If no model by the given modelUUID exists.
 	UpdateLastModelLogin(context.Context, user.Name, coremodel.UUID, time.Time) error
+
+	// UpdateLastModelLogins persists a batch of login times in one transaction.
+	// Results mark unavailable users or models as dropped. If the transaction
+	// fails, no entries are returned.
+	// The batch is non-empty, with login times in UTC and second precision.
+	UpdateLastModelLogins(context.Context, []accessinternal.ModelLastLogin) ([]accessinternal.ModelLastLoginResult, error)
 
 	// LastModelLogins will return the last login times of the specified user
 	// for each of the given models. Models for which the user has no login

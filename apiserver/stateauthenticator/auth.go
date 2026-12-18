@@ -24,9 +24,11 @@ import (
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/user"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
+	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -59,6 +61,7 @@ type Authenticator struct {
 	controllerModelAgentPasswordService authentication.AgentPasswordService
 
 	controllerModelUUID model.UUID
+	userTimeUpdater     UserTimeUpdater
 }
 
 // ControllerConfigService is an interface that can be implemented by
@@ -102,6 +105,7 @@ func NewAuthenticator(
 	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
+	userTimeUpdater UserTimeUpdater,
 	macaroonService MacaroonService,
 	agentAuthGetter AgentAuthenticatorGetter,
 	clock clock.Clock,
@@ -132,6 +136,7 @@ func NewAuthenticator(
 		controllerModelAgentPasswordService: controllerModelAgentPasswordService,
 
 		controllerModelUUID: controllerModelUUID,
+		userTimeUpdater:     userTimeUpdater,
 	}, nil
 }
 
@@ -232,8 +237,19 @@ func (a *Authenticator) AuthenticateLoginRequest(
 	}
 
 	authenticator := a.authContext.authenticatorForModel(serverHost, agentPasswordService)
+	var loginService *loginUserService
+	if tag, ok := authParams.AuthTag.(names.UserTag); ok && tag.IsLocal() && authParams.Credentials != "" && len(authParams.LoginTargets) > 0 {
+		loginService = &loginUserService{
+			AccessService: a.authContext.accessService,
+			targets:       authParams.LoginTargets,
+		}
+		authenticator.userService = loginService
+	}
 	authInfo, err = a.checkCreds(ctx, modelUUID, authParams, authenticator, agentPasswordService)
 	if err == nil {
+		if loginService != nil {
+			authInfo.LoginPermissions = loginService.permissions
+		}
 		return authInfo, nil
 	}
 
@@ -267,6 +283,23 @@ func (a *Authenticator) AuthenticateLoginRequest(
 	return authInfo, nil
 }
 
+// loginUserService supplies the normal local authenticator with a combined
+// credentials/access read. Its result belongs only to this login invocation.
+type loginUserService struct {
+	AccessService
+	targets     []permission.ID
+	permissions map[permission.ID]permission.Access
+}
+
+func (s *loginUserService) GetUserByAuth(ctx context.Context, name user.Name, password auth.Password) (user.User, error) {
+	usr, permissions, err := s.AccessService.GetUserByAuthAndAccess(ctx, name, password, s.targets)
+	if err != nil {
+		return user.User{}, err
+	}
+	s.permissions = permissions
+	return usr, nil
+}
+
 func (a *Authenticator) checkCreds(
 	ctx context.Context,
 	modelUUID model.UUID,
@@ -292,7 +325,7 @@ func (a *Authenticator) checkCreds(
 		// TODO (stickupkid): This is incorrect. We should only be updating the
 		// last login time if they've been authorized (not just authenticated).
 		// For now we'll leave it as is, but we should fix this.
-		err = a.authContext.accessService.UpdateLastModelLogin(ctx, user.NameFromTag(userTag), modelUUID)
+		err = a.userTimeUpdater.UpdateLastModelLogin(ctx, user.NameFromTag(userTag), modelUUID)
 		if err != nil {
 			logger.Warningf(ctx, "updating last login time for %v, %v", userTag, err)
 		}

@@ -575,7 +575,7 @@ func (s *Stream) createWatermark() error {
 	ctx, cancel := s.scopedContext()
 	defer cancel()
 
-	return s.db.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.db.StdTxn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, watermarkCreateQuery, s.id)
 		if err != nil {
 			if database.IsErrConstraintPrimaryKey(err) {
@@ -608,7 +608,7 @@ func (s *Stream) updateWatermark() error {
 	ctx, cancel := s.scopedContext()
 	defer cancel()
 
-	return s.db.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.db.StdTxn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sql.Tx) error {
 		// Run this per transaction, so that we're using the latest lower bound
 		// and upper bound.
 		// We do this inside of the transaction that is retryable, so that we

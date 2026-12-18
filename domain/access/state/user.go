@@ -18,6 +18,7 @@ import (
 	"github.com/juju/juju/core/user"
 	"github.com/juju/juju/domain"
 	accesserrors "github.com/juju/juju/domain/access/errors"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/internal/auth"
 	internaldatabase "github.com/juju/juju/internal/database"
@@ -54,7 +55,7 @@ func (st *UserState) EnsureExternalUser(ctx context.Context, subject user.Name) 
 		return errors.Errorf("generating user UUID: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get the UUID of everyone@external to use as the creator.
 		creatorUUID, err := GetUserUUIDByName(ctx, tx, permission.EveryoneUserName)
 		if errors.Is(err, accesserrors.UserNotFound) {
@@ -95,7 +96,7 @@ func (st *UserState) AddUser(
 	if err != nil {
 		return errors.Errorf("getting DB access: %w", err)
 	}
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUser(ctx, tx, uuid, name, displayName, external, creatorUUID, st.clock.Now().UTC()))
 	})
 }
@@ -119,7 +120,7 @@ func (st *UserState) AddUserWithPermission(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUserWithPermission(ctx, tx, uuid, name, displayName, external, creatorUUID,
 			permission, st.clock.Now().UTC()))
 	})
@@ -146,7 +147,7 @@ func (st *UserState) AddUserWithCreatedAt(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUser(ctx, tx, uuid, name, displayName, true, creatorUUID, createdAt))
 	})
 }
@@ -170,7 +171,7 @@ func (st *UserState) AddUserWithPasswordHash(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUserWithPassword(ctx, tx, uuid, name, displayName, creatorUUID, permission,
 			passwordHash, salt, st.clock.Now().UTC()))
 	})
@@ -195,7 +196,7 @@ func (st *UserState) AddUserWithActivationKey(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = AddUserWithPermission(ctx, tx, uuid, name, displayName, false, creatorUUID, permission, st.clock.Now().UTC())
 		if err != nil {
 			return errors.Capture(err)
@@ -427,7 +428,7 @@ FROM   v_user_auth AS user
        LEFT JOIN user AS creator ON user.created_by_uuid = creator.uuid
        LEFT JOIN user_password ON user.uuid = user_password.user_uuid
 WHERE  user.name = $userName.name
-AND    user.removed = false
+AND    user.removed IS FALSE
 	`
 
 	selectGetUserByAuthStmt, err := st.Prepare(getUserWithAuthQuery, dbUser{}, uName)
@@ -450,6 +451,64 @@ AND    user.removed = false
 		return user.User{}, errors.Capture(err)
 	}
 
+	return authenticateUserByPassword(result, name, password)
+}
+
+// GetUserByAuthAndAccess authenticates a user and reads their direct access to
+// the requested targets from the same database snapshot.
+func (st *UserState) GetUserByAuthAndAccess(ctx context.Context, name user.Name, password auth.Password, targets []string) (user.User, map[string]permission.Access, error) {
+	if len(targets) == 0 {
+		usr, err := st.GetUserByAuth(ctx, name, password)
+		return usr, nil, err
+	}
+	db, err := st.DB(ctx)
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("getting DB access: %w", err)
+	}
+	type loginTargets []string
+	uName := userName{Name: name.Name()}
+	stmt, err := st.Prepare(`
+SELECT (u.uuid, u.name, u.display_name, u.created_by_uuid, u.created_at,
+        u.disabled, up.password_hash, up.password_salt) AS (&dbUser.*),
+       creator.name AS &dbUser.created_by_name,
+       p.grant_on AS &dbPermission.grant_on,
+       at.type AS &dbPermission.access_type
+FROM v_user_auth AS u
+LEFT JOIN user AS creator ON u.created_by_uuid = creator.uuid
+LEFT JOIN user_password AS up ON u.uuid = up.user_uuid
+LEFT JOIN permission AS p ON u.uuid = p.grant_to AND p.grant_on IN ($loginTargets[:])
+LEFT JOIN permission_access_type AS at ON p.access_type_id = at.id
+WHERE u.name = $userName.name AND u.removed IS FALSE
+`, dbUser{}, dbPermission{}, uName, loginTargets{})
+	if err != nil {
+		return user.User{}, nil, errors.Errorf("preparing user authentication and access query: %w", err)
+	}
+	var users []dbUser
+	var permissions []dbPermission
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, uName, loginTargets(targets)).GetAll(&users, &permissions)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("%q: %w", name, accesserrors.UserNotFound)
+		}
+		return errors.Capture(err)
+	})
+	if err != nil {
+		return user.User{}, nil, errors.Capture(err)
+	}
+	usr, err := authenticateUserByPassword(users[0], name, password)
+	if err != nil {
+		return user.User{}, nil, err
+	}
+	access := make(map[string]permission.Access, len(permissions))
+	for _, p := range permissions {
+		if p.GrantOn != "" {
+			access[p.GrantOn] = permission.Access(p.AccessType)
+		}
+	}
+	return usr, access, nil
+}
+
+func authenticateUserByPassword(result dbUser, name user.Name, password auth.Password) (user.User, error) {
 	passwordHash, err := auth.HashPassword(password, result.PasswordSalt)
 	if errors.Is(err, coreerrors.NotValid) {
 		// If the user has no salt, then they don't have a password correctly
@@ -550,7 +609,7 @@ WHERE user_public_ssh_key_id IN (SELECT id
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -613,7 +672,7 @@ func (st *UserState) SetActivationKey(ctx context.Context, name user.Name, activ
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -691,7 +750,7 @@ func (st *UserState) SetPasswordHash(ctx context.Context, name user.Name, passwo
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -731,7 +790,7 @@ UPDATE SET disabled = false`
 		return errors.Errorf("preparing enable user query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -770,7 +829,7 @@ UPDATE SET disabled = true`
 		return errors.Errorf("preparing disable user query: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -913,8 +972,9 @@ func AddUserWithPermission(
 	return nil
 }
 
-// UpdateLastModelLogin updates the last login time for the user
-// with the supplied uuid on the model with the supplied model uuid.
+// UpdateLastModelLogin sets the last login time for the user on the model.
+// It is only used when importing login timestamps and replaces any existing
+// time. Normal login updates use UpdateLastModelLogins.
 // The following error types are possible from this function:
 // - [accesserrors.UserNameNotValid] when the username is not valid.
 // - [accesserrors.UserNotFound] when the user cannot be found.
@@ -939,7 +999,7 @@ ON CONFLICT(model_uuid, user_uuid) DO UPDATE SET
 		return errors.Errorf("preparing insert model login query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		userUUID, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -966,6 +1026,175 @@ ON CONFLICT(model_uuid, user_uuid) DO UPDATE SET
 		return errors.Errorf("inserting last login for user %q for model %q: %w", name, modelUUID, err)
 	}
 	return nil
+}
+
+// UpdateLastModelLogins persists login times in one transaction. Results mark
+// unavailable users or models as dropped. Older login times do not overwrite
+// newer persisted times. On transaction failure, no entries are returned.
+// Login times are persisted as supplied by the service in a non-empty batch.
+func (st *UserState) UpdateLastModelLogins(ctx context.Context, logins []accessinternal.ModelLastLogin) ([]accessinternal.ModelLastLoginResult, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return nil, errors.Errorf("getting DB access: %w", err)
+	}
+	type modelUUIDs []string
+	type userNames []string
+	type userUUIDs []string
+	type loginUser struct {
+		Name string `db:"name"`
+		UUID string `db:"uuid"`
+	}
+	modelsStmt, err := st.Prepare(`
+SELECT m.uuid AS &dbModelUUID.uuid
+FROM model AS m
+WHERE m.uuid IN ($modelUUIDs[:])`, modelUUIDs{}, dbModelUUID{})
+	if err != nil {
+		return nil, errors.Errorf("preparing login models query: %w", err)
+	}
+	usersStmt, err := st.Prepare(`
+SELECT u.name AS &loginUser.name, u.uuid AS &loginUser.uuid
+FROM user AS u
+WHERE u.name IN ($userNames[:]) AND COALESCE(u.removed, false) = false`, userNames{}, loginUser{})
+	if err != nil {
+		return nil, errors.Errorf("preparing login users query: %w", err)
+	}
+	loginsStmt, err := st.Prepare(`
+SELECT l.model_uuid AS &dbModelLastLogin.model_uuid,
+       l.user_uuid AS &dbModelLastLogin.user_uuid,
+       l.time AS &dbModelLastLogin.time
+FROM model_last_login AS l
+WHERE l.model_uuid IN ($modelUUIDs[:])
+    AND l.user_uuid IN ($userUUIDs[:])`, modelUUIDs{}, userUUIDs{}, dbModelLastLogin{})
+	if err != nil {
+		return nil, errors.Errorf("preparing existing logins query: %w", err)
+	}
+	upsertStmt, err := st.Prepare(`
+INSERT INTO model_last_login (model_uuid, user_uuid, time)
+VALUES ($dbModelLastLogin.*)
+ON CONFLICT(model_uuid, user_uuid) DO UPDATE SET time = excluded.time`, dbModelLastLogin{})
+	if err != nil {
+		return nil, errors.Errorf("preparing login update query: %w", err)
+	}
+
+	requestedModels := make(map[string]struct{})
+	var requestedModelUUIDs modelUUIDs
+	for _, login := range logins {
+		if _, ok := requestedModels[login.ModelUUID]; !ok {
+			requestedModels[login.ModelUUID] = struct{}{}
+			requestedModelUUIDs = append(requestedModelUUIDs, login.ModelUUID)
+		}
+	}
+
+	var results []accessinternal.ModelLastLoginResult
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		// A transaction retry must not retain acknowledgements from rollback.
+		results = make([]accessinternal.ModelLastLoginResult, 0, len(logins))
+		var models []dbModelUUID
+		if err := tx.Query(ctx, modelsStmt, requestedModelUUIDs).GetAll(&models); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("getting login models: %w", err)
+		}
+		foundModels := make(map[string]struct{}, len(models))
+		var foundModelUUIDs modelUUIDs
+		for _, model := range models {
+			foundModels[model.UUID] = struct{}{}
+			foundModelUUIDs = append(foundModelUUIDs, model.UUID)
+		}
+		if len(foundModels) == 0 {
+			for _, login := range logins {
+				results = append(results, accessinternal.ModelLastLoginResult{
+					ModelUUID: login.ModelUUID,
+					UserName:  login.UserName,
+					Dropped:   true,
+				})
+			}
+			return nil
+		}
+
+		// Drop all logins for missing models before looking up their users.
+		var candidates []accessinternal.ModelLastLogin
+		var requestedUserNames userNames
+		seenUsers := make(map[string]struct{})
+		for _, login := range logins {
+			if _, ok := foundModels[login.ModelUUID]; !ok {
+				results = append(results, accessinternal.ModelLastLoginResult{
+					ModelUUID: login.ModelUUID,
+					UserName:  login.UserName,
+					Dropped:   true,
+				})
+				continue
+			}
+			candidates = append(candidates, login)
+			if _, ok := seenUsers[login.UserName]; !ok {
+				seenUsers[login.UserName] = struct{}{}
+				requestedUserNames = append(requestedUserNames, login.UserName)
+			}
+		}
+		var users []loginUser
+		if err := tx.Query(ctx, usersStmt, requestedUserNames).GetAll(&users); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("getting login users: %w", err)
+		}
+		foundUsers := make(map[string]string, len(users))
+		var foundUserUUIDs userUUIDs
+		for _, user := range users {
+			foundUsers[user.Name] = user.UUID
+			foundUserUUIDs = append(foundUserUUIDs, user.UUID)
+		}
+		if len(foundUsers) == 0 {
+			for _, login := range candidates {
+				results = append(results, accessinternal.ModelLastLoginResult{
+					ModelUUID: login.ModelUUID,
+					UserName:  login.UserName,
+					Dropped:   true,
+				})
+			}
+			return nil
+		}
+
+		var existing []dbModelLastLogin
+		if err := tx.Query(ctx, loginsStmt, foundModelUUIDs, foundUserUUIDs).GetAll(&existing); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("getting existing logins: %w", err)
+		}
+		type loginKey struct {
+			modelUUID string
+			userUUID  string
+		}
+		latest := make(map[loginKey]time.Time, len(existing))
+		for _, login := range existing {
+			latest[loginKey{login.ModelUUID, login.UserUUID}] = login.Time
+		}
+		for _, login := range candidates {
+			userUUID, ok := foundUsers[login.UserName]
+			if !ok {
+				results = append(results, accessinternal.ModelLastLoginResult{
+					ModelUUID: login.ModelUUID,
+					UserName:  login.UserName,
+					Dropped:   true,
+				})
+				continue
+			}
+			key := loginKey{login.ModelUUID, userUUID}
+			if previous, ok := latest[key]; !ok || login.Time.After(previous) {
+				if err := tx.Query(ctx, upsertStmt, dbModelLastLogin{
+					ModelUUID: login.ModelUUID,
+					UserUUID:  userUUID,
+					Time:      login.Time,
+				}).Run(); err != nil {
+					return errors.Errorf("updating login time: %w", err)
+				}
+				latest[key] = login.Time
+			}
+			// An equal or newer persisted time also satisfies this update.
+			results = append(results, accessinternal.ModelLastLoginResult{
+				ModelUUID: login.ModelUUID,
+				UserName:  login.UserName,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, errors.Errorf("committing login updates: %w", err)
+	}
+	return results, nil
 }
 
 // LastModelLogins returns when the specified user last connected to each

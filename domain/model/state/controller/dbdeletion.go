@@ -8,6 +8,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -73,7 +74,7 @@ WHERE  namespace = $dbModelDatabaseDeletion.namespace
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return tx.Query(ctx, stmt, arg).Run()
 	})
 	if err != nil {

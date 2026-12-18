@@ -18,6 +18,7 @@ import (
 	permission "github.com/juju/juju/core/permission"
 	user "github.com/juju/juju/core/user"
 	access "github.com/juju/juju/domain/access"
+	internal "github.com/juju/juju/domain/access/internal"
 	auth "github.com/juju/juju/internal/auth"
 	uuid "github.com/juju/juju/internal/uuid"
 )
@@ -47,6 +48,7 @@ type MockStateMockRecorder struct {
 	getAllUsersExpects                       []*gomock.Call2_2[context.Context, bool, []user.User, error]
 	getUserExpects                           []*gomock.Call2_2[context.Context, user.UUID, user.User, error]
 	getUserByAuthExpects                     []*gomock.Call3_2[context.Context, user.Name, auth.Password, user.User, error]
+	getUserByAuthAndAccessExpects            []*gomock.Call4_3[context.Context, user.Name, auth.Password, []string, user.User, map[string]permission.Access, error]
 	getUserByNameExpects                     []*gomock.Call2_2[context.Context, user.Name, user.User, error]
 	getUserUUIDByNameExpects                 []*gomock.Call2_2[context.Context, user.Name, user.UUID, error]
 	importOfferAccessExpects                 []*gomock.Call2_1[context.Context, []access.OfferImportAccess, error]
@@ -60,6 +62,7 @@ type MockStateMockRecorder struct {
 	setActivationKeyExpects                  []*gomock.Call3_1[context.Context, user.Name, []byte, error]
 	setPasswordHashExpects                   []*gomock.Call4_1[context.Context, user.Name, string, []byte, error]
 	updateLastModelLoginExpects              []*gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]
+	updateLastModelLoginsExpects             []*gomock.Call2_2[context.Context, []internal.ModelLastLogin, []internal.ModelLastLoginResult, error]
 	updatePermissionExpects                  []*gomock.Call2_1[context.Context, access.UpdatePermissionArgs, error]
 }
 
@@ -345,6 +348,24 @@ func (mr *MockStateMockRecorder) GetUserByAuth(arg0, arg1, arg2 any) *MockStateG
 // MockStateGetUserByAuthCall is the typed call wrapper for GetUserByAuth.
 type MockStateGetUserByAuthCall = gomock.Call3_2[context.Context, user.Name, auth.Password, user.User, error]
 
+// GetUserByAuthAndAccess mocks base method.
+func (m *MockState) GetUserByAuthAndAccess(arg0 context.Context, arg1 user.Name, arg2 auth.Password, arg3 []string) (user.User, map[string]permission.Access, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch4_3(&m.recorder.getUserByAuthAndAccessExpects, m.ctrl, m, "GetUserByAuthAndAccess", arg0, arg1, arg2, arg3)
+}
+
+// GetUserByAuthAndAccess indicates an expected call of GetUserByAuthAndAccess.
+func (mr *MockStateMockRecorder) GetUserByAuthAndAccess(arg0, arg1, arg2, arg3 any) *MockStateGetUserByAuthAndAccessCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall4_3[context.Context, user.Name, auth.Password, []string, user.User, map[string]permission.Access, error](mr.mock.ctrl.T, mr.mock, "GetUserByAuthAndAccess", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2), gomock.EnsureMatcher(arg3))
+	mr.getUserByAuthAndAccessExpects = append(mr.getUserByAuthAndAccessExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetUserByAuthAndAccessCall is the typed call wrapper for GetUserByAuthAndAccess.
+type MockStateGetUserByAuthAndAccessCall = gomock.Call4_3[context.Context, user.Name, auth.Password, []string, user.User, map[string]permission.Access, error]
+
 // GetUserByName mocks base method.
 func (m *MockState) GetUserByName(ctx context.Context, name user.Name) (user.User, error) {
 	m.ctrl.T.Helper()
@@ -578,6 +599,24 @@ func (mr *MockStateMockRecorder) UpdateLastModelLogin(arg0, arg1, arg2, arg3 any
 
 // MockStateUpdateLastModelLoginCall is the typed call wrapper for UpdateLastModelLogin.
 type MockStateUpdateLastModelLoginCall = gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]
+
+// UpdateLastModelLogins mocks base method.
+func (m *MockState) UpdateLastModelLogins(arg0 context.Context, arg1 []internal.ModelLastLogin) ([]internal.ModelLastLoginResult, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.updateLastModelLoginsExpects, m.ctrl, m, "UpdateLastModelLogins", arg0, arg1)
+}
+
+// UpdateLastModelLogins indicates an expected call of UpdateLastModelLogins.
+func (mr *MockStateMockRecorder) UpdateLastModelLogins(arg0, arg1 any) *MockStateUpdateLastModelLoginsCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, []internal.ModelLastLogin, []internal.ModelLastLoginResult, error](mr.mock.ctrl.T, mr.mock, "UpdateLastModelLogins", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.updateLastModelLoginsExpects = append(mr.updateLastModelLoginsExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateUpdateLastModelLoginsCall is the typed call wrapper for UpdateLastModelLogins.
+type MockStateUpdateLastModelLoginsCall = gomock.Call2_2[context.Context, []internal.ModelLastLogin, []internal.ModelLastLoginResult, error]
 
 // UpdatePermission mocks base method.
 func (m *MockState) UpdatePermission(ctx context.Context, args access.UpdatePermissionArgs) error {

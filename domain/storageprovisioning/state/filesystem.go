@@ -1242,7 +1242,7 @@ WHERE  uuid = $filesystemProvisionedInfo.uuid
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkFilesystemExists(ctx, tx, filesystemUUID)
 		if err != nil {
 			return err
@@ -1286,7 +1286,7 @@ WHERE  uuid = $filesystemAttachmentProvisionedInfo.uuid
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, stmt, fs).Get(&outcome)
 		if err != nil {

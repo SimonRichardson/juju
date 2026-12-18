@@ -91,6 +91,7 @@ type App struct {
 
 // New creates a new application node.
 func New(dir string, options ...Option) (*App, error) {
+	options = append(options, app.WithStatementCacheCapacity(2048))
 	app, err := app.New(dir, options...)
 	if err != nil {
 		return nil, errors.Trace(err)

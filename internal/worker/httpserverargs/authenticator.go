@@ -51,12 +51,12 @@ type AccessService interface {
 	// GetUserByAuth returns the user with the given name and password.
 	GetUserByAuth(ctx context.Context, name coreuser.Name, password auth.Password) (coreuser.User, error)
 
+	// GetUserByAuthAndAccess authenticates a local user and reads the requested
+	// permissions from the same authoritative database snapshot.
+	GetUserByAuthAndAccess(context.Context, coreuser.Name, auth.Password, []permission.ID) (coreuser.User, map[permission.ID]permission.Access, error)
+
 	// GetUserByName returns the user with the given name.
 	GetUserByName(ctx context.Context, name coreuser.Name) (coreuser.User, error)
-
-	// UpdateLastModelLogin updates the last login time for the user with the
-	// given name on the given model.
-	UpdateLastModelLogin(ctx context.Context, name coreuser.Name, modelUUID coremodel.UUID) error
 
 	// ReadUserAccessLevelForTarget returns the user access level for the given
 	// user on the given target. A NotValid error is returned if the subject
@@ -64,6 +64,12 @@ type AccessService interface {
 	// state layer are passed through. If the access level of a user cannot be
 	// found then [accesserrors.AccessNotFound] is returned.
 	ReadUserAccessLevelForTarget(ctx context.Context, subject coreuser.Name, target permission.ID) (permission.Access, error)
+}
+
+// UserTimeUpdater records users' last model login times.
+type UserTimeUpdater interface {
+	// UpdateLastModelLogin queues the current login time for periodic persistence.
+	UpdateLastModelLogin(context.Context, coreuser.Name, coremodel.UUID) error
 }
 
 // ModelService is the interface that the worker uses to get model information.
@@ -105,6 +111,7 @@ type NewStateAuthenticatorFunc func(
 	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
+	userTimeUpdater UserTimeUpdater,
 	modelService ModelService,
 	macaroonService MacaroonService,
 	mux *apiserverhttp.Mux,
@@ -120,6 +127,7 @@ func NewStateAuthenticator(
 	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
+	userTimeUpdater UserTimeUpdater,
 	modelService ModelService,
 	macaroonService MacaroonService,
 	mux *apiserverhttp.Mux,
@@ -141,6 +149,7 @@ func NewStateAuthenticator(
 		controllerModelUUID, controllerConfigService,
 		agentPasswordServiceGetter,
 		accessService,
+		userTimeUpdater,
 		macaroonService,
 		agentAuthGetter,
 		clock,

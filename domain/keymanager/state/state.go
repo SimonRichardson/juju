@@ -227,7 +227,7 @@ INSERT INTO model_authorized_keys (*) VALUES ($modelAuthorizedKey.*)
 		)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := s.checkUserExists(ctx, userUUID, tx)
 		if err != nil {
 			return errors.Errorf(
@@ -326,7 +326,7 @@ ON CONFLICT DO NOTHING
 		)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := s.checkUserExists(ctx, userUUID, tx)
 		if err != nil {
 			return errors.Errorf(
@@ -758,7 +758,7 @@ WHERE model_uuid = $modelUUIDValue.model_uuid
 		)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.checkModelExists(ctx, modelUUID, tx)
 		if err != nil {
 			return errors.Errorf(

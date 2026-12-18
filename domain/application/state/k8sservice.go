@@ -8,6 +8,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
@@ -51,7 +52,7 @@ WHERE ks.uuid = $k8sService.uuid`, k8sService{})
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		app := applicationDetails{Name: applicationName}
 		if err := tx.Query(ctx, queryApplication, app).Get(&app); errors.Is(err, sqlair.ErrNoRows) {
 			return applicationerrors.ApplicationNotFound

@@ -514,7 +514,7 @@ ON CONFLICT(cloud_uuid, key) DO UPDATE
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		for k, v := range updateAttrs {
 			err := tx.Query(ctx, upsertStmt, cloudDefaultValue{UUID: cloudUUID.String(), Key: k, Value: v}).Run()
 			if database.IsErrConstraintForeignKey(err) {
@@ -551,7 +551,7 @@ AND cloud_uuid = $cloudUUIDValue.uuid;
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := s.checkCloudExists(ctx, tx, cloudUUID); err != nil {
 			return err
 		}

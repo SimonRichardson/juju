@@ -83,7 +83,7 @@ func InsertInitialControllerConfig(cfg jujucontroller.Config, controllerModelUUI
 			})
 		}
 
-		return errors.Capture(controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		return errors.Capture(controller.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 			// Insert the controller data.
 			if err := tx.Query(ctx, controllerStmt, controllerData).Run(); err != nil {
 				return errors.Capture(err)

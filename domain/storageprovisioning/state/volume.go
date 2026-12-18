@@ -878,7 +878,7 @@ WHERE  uuid = $volumeAttachmentProvisionedInfo.uuid
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkVolumeAttachmentExists(ctx, tx, uuid)
 		if err != nil {
 			return err
@@ -1021,7 +1021,7 @@ WHERE  uuid = $volumeProvisionedInfo.uuid
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkVolumeExists(ctx, tx, uuid)
 		if err != nil {
 			return err
@@ -1829,7 +1829,7 @@ VALUES      ($volumeAttachmentPlanAttr.*)
 		})
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkVolumeAttachmentPlanExists(ctx, tx, uuid)
 		if err != nil {
 			return err

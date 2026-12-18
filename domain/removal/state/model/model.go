@@ -11,6 +11,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/domain/life"
 	modelerrors "github.com/juju/juju/domain/model/errors"
@@ -99,7 +100,7 @@ func (st *State) EnsureModelNotAlive(ctx context.Context, modelUUID string, forc
 		return errors.Errorf("preparing update model life query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Update the model life to dying.
 		if err := tx.Query(ctx, updateModelLife, eUUID).Run(); err != nil {
 			return errors.Errorf("setting model life to dying: %w", err)
@@ -426,7 +427,7 @@ func (st *State) ModelScheduleRemoval(
 		return errors.Errorf("preparing model removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, removalDoc).Run(); err != nil {
 			return errors.Errorf("scheduling model removal: %w", err)
 		}
@@ -463,7 +464,7 @@ func (st *State) ControllerModelScheduleRemoval(
 		return errors.Errorf("preparing controller model removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, removalDoc).Run(); err != nil {
 			return errors.Errorf("scheduling controller model removal: %w", err)
 		}
@@ -506,7 +507,7 @@ AND    life_id = 1`, modelUUID)
 	if err != nil {
 		return errors.Errorf("preparing model life update: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if l, err := st.getModelLife(ctx, tx, mUUID); err != nil {
 			return errors.Errorf("getting model life: %w", err)
 		} else if l == life.Dead {

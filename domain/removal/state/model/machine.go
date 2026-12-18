@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/life"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
 	"github.com/juju/juju/domain/removal"
@@ -330,7 +331,7 @@ func (st *State) MachineScheduleRemoval(
 		return errors.Errorf("preparing machine removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("scheduling machine removal: %w", err)
@@ -437,7 +438,7 @@ AND    life_id = 1`, machineUUID)
 	if err != nil {
 		return errors.Errorf("preparing machine life update: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if l, err := st.getMachineLife(ctx, tx, mUUID); err != nil {
 			return errors.Errorf("getting machine life: %w", err)
 		} else if l == life.Dead {
@@ -481,7 +482,7 @@ AND    life_id = 1`, machineUUID)
 	if err != nil {
 		return errors.Errorf("preparing instance life update: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if l, err := st.getInstanceLife(ctx, tx, mUUID); err != nil {
 			return errors.Errorf("getting machine instance life: %w", err)
 		} else if l == life.Dead {
@@ -535,7 +536,7 @@ WHERE uuid = $machine.uuid;
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		mLife, err := st.getMachineLife(ctx, tx, machineUUIDParam.UUID)
 		if err != nil {
 			return errors.Errorf("getting machine life: %w", err)

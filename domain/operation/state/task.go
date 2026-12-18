@@ -11,6 +11,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coreoperation "github.com/juju/juju/core/operation"
 	corestatus "github.com/juju/juju/core/status"
 	"github.com/juju/juju/domain/operation"
@@ -183,7 +184,7 @@ AND    status_id = (
 		return errors.Errorf("preparing status update statement for task ID %q: %w", taskID, err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 
 		err = tx.Query(ctx, updateStartedStmt, updateStartedAt).Get(&outcome)
@@ -238,7 +239,7 @@ func (st *State) FinishTask(ctx context.Context, task internal.CompletedTask) er
 
 	completedTime := st.clock.Now().UTC()
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := st.updateOperationTaskStatus(ctx, tx, task.TaskUUID, task.Status, task.Message, completedTime); err != nil {
 			return errors.Capture(err)
 		}
@@ -740,7 +741,7 @@ func (st *State) LogTaskMessage(ctx context.Context, taskID, message string) err
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 
 		return st.insertTaskMessage(ctx, tx, taskID, st.clock.Now().UTC(), message)
 	})

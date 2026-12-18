@@ -115,7 +115,7 @@ WHERE uuid IN ($uuids[:])`, uuids{})
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		resUUIDs, err := st.getAppResources(ctx, tx, applicationID)
 		if err != nil {
 			return errors.Errorf("getting application resources: %w", err)
@@ -183,7 +183,7 @@ func (st *State) DeleteUnitResources(
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(tx.Query(ctx, stmt, unit).Run())
 	})
 }
@@ -739,7 +739,7 @@ func (st *State) RecordStoredResource(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		switch args.ResourceType {
 		case charmresource.TypeFile:
 			err = st.recordStoredFileResource(ctx, tx, args.ResourceUUID, args.StorageID, args.Size, args.SHA384)
@@ -1753,7 +1753,7 @@ WHERE uuid IN ($uuids[:])`, uuids{})
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := st.safeDeleteResourceUUIDs(ctx, tx, deleteFromPendingApplicationResourceStmt, resUUIDs); err != nil {
 			return errors.Capture(err)
 		}
@@ -1799,7 +1799,7 @@ func (st *State) ImportResources(ctx context.Context, args resource.ImportResour
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		typeIDs, err := st.getTypeIDs(ctx, tx)
 		if err != nil {
 			return errors.Errorf("getting type IDs from database: %w", err)

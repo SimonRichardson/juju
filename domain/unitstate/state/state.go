@@ -118,7 +118,7 @@ func (st *State) SetUnitState(ctx context.Context, as unitstate.UnitState) error
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.getUnitUUIDForName(ctx, tx, as.Name)
 		if err != nil {
 			return errors.Errorf("getting unit UUID for %q: %w", as.Name, err)

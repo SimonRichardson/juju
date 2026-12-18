@@ -58,7 +58,7 @@ func (s *ModelState) Create(ctx context.Context, args model.ModelDetailArgs) err
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return InsertModelInfo(ctx, args, s, tx)
 	})
 }
@@ -86,7 +86,7 @@ func (s *ModelState) CreateImportingModel(ctx context.Context, args model.ModelD
 		ModelUUID: args.UUID.String(),
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// First insert the model info
 		if err := InsertModelInfo(ctx, args, s, tx); err != nil {
 			return err
@@ -192,7 +192,7 @@ func (s *ModelState) EnsureDefaultStoragePools(
 		}
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var entityUUID dbEntityUUID
 		for _, insertArg := range insertArgs {
 			entityUUID.UUID = insertArg.UUID
@@ -592,7 +592,7 @@ func (s *ModelState) SetModelConstraints(
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return SetModelConstraints(ctx, s, tx, cons)
 	})
 }
@@ -689,7 +689,7 @@ INSERT INTO model_storage_pool (*) VALUES ($dbModelStoragePool.*)
 	slices.Sort(poolUUIDs)
 	poolUUIDs = slices.Compact(poolUUIDs)
 
-	err = db.Txn(ctx, func(c context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(c context.Context, tx *sqlair.TX) error {
 		poolsExist, err := s.checkStoragePoolsExist(ctx, tx, poolUUIDs)
 		if err != nil {
 			return errors.Errorf(

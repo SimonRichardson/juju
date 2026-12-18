@@ -142,7 +142,7 @@ ON CONFLICT(unit_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check the unit is in error state. Only units in error state can be
 		// resolved.
 		var statusID statusID
@@ -207,7 +207,7 @@ ON CONFLICT(unit_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Retrieve all units in error state. Only units in error state can be
 		// resolved. Ignore the rest.
 		var errorUnits []unitUUID
@@ -259,7 +259,7 @@ WHERE  unit_uuid = $unitUUID.uuid
 	}
 
 	var outcome sqlair.Outcome
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, unitUUID).Get(&outcome); err != nil {
 			return errors.Capture(err)
 		}

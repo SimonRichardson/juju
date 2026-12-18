@@ -58,7 +58,7 @@ func (st *BakeryConfigState) InitialiseBakeryConfig(
 	if err != nil {
 		return errors.Errorf("preparing initialise bakery config statement: %w", err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, initialiseConfigStmt, cfg).Run()
 		if internaldatabase.IsErrConstraintUnique(err) {
 			return macroonerrors.BakeryConfigAlreadyInitialised

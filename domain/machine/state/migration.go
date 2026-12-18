@@ -9,6 +9,7 @@ import (
 	"github.com/canonical/sqlair"
 
 	corebase "github.com/juju/juju/core/base"
+	coredatabase "github.com/juju/juju/core/database"
 	coremachine "github.com/juju/juju/core/machine"
 	"github.com/juju/juju/domain"
 	"github.com/juju/juju/domain/machine"
@@ -104,7 +105,7 @@ func (st *State) InsertMigratingMachine(ctx context.Context, machineName string,
 		return err
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		inUse, err := checkIfMachineNameInUse(ctx, tx, st, machineName)
 		if err != nil {
 			return errors.Errorf(
@@ -159,7 +160,7 @@ VALUES ($machineParent.*);
 		)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		inUse, err := checkIfMachineNameInUse(ctx, tx, st, machineName)
 		if err != nil {
 			return errors.Errorf(

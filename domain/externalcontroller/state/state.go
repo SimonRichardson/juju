@@ -126,7 +126,7 @@ func (st *State) UpdateExternalController(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateExternalControllerTx(ctx, tx, ci)
 	})
 
@@ -141,7 +141,7 @@ func (st *State) ImportExternalControllers(ctx context.Context, infos []crossmod
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		for _, ci := range infos {
 			err := st.updateExternalControllerTx(
 				ctx,

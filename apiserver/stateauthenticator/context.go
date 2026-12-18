@@ -42,12 +42,12 @@ type AccessService interface {
 	// GetUserByAuth returns the user with the given name and password.
 	GetUserByAuth(ctx context.Context, name coreuser.Name, password auth.Password) (coreuser.User, error)
 
+	// GetUserByAuthAndAccess authenticates a local user and reads the requested
+	// permissions from the same authoritative database snapshot.
+	GetUserByAuthAndAccess(context.Context, coreuser.Name, auth.Password, []corepermission.ID) (coreuser.User, map[corepermission.ID]corepermission.Access, error)
+
 	// GetUserByName returns the user with the given name.
 	GetUserByName(ctx context.Context, name coreuser.Name) (coreuser.User, error)
-
-	// UpdateLastModelLogin updates the last login time for the user with the
-	// given name.
-	UpdateLastModelLogin(ctx context.Context, name coreuser.Name, modelUUID coremodel.UUID) error
 
 	// ReadUserAccessLevelForTarget returns the user access level for the given
 	// user on the given target. A NotValid error is returned if the subject
@@ -55,6 +55,13 @@ type AccessService interface {
 	// state layer are passed through. If the access level of a user cannot be
 	// found then [accesserrors.AccessNotFound] is returned.
 	ReadUserAccessLevelForTarget(ctx context.Context, subject coreuser.Name, target corepermission.ID) (corepermission.Access, error)
+}
+
+// UserTimeUpdater records users' last model login times.
+type UserTimeUpdater interface {
+	// UpdateLastModelLogin waits for the last model login time to be persisted.
+	// Cancellation may return before persistence completes.
+	UpdateLastModelLogin(context.Context, coreuser.Name, coremodel.UUID) error
 }
 
 // AgentAuthenticatorGetter is a getter for creating authenticators, which
@@ -251,6 +258,7 @@ type authenticator struct {
 	ctxt               *authContext
 	serverHost         string
 	agentAuthenticator authentication.EntityAuthenticator
+	userService        authentication.UserService
 }
 
 // Authenticate implements authentication.Authenticator
@@ -304,8 +312,12 @@ func (a authenticator) localUserAuth() *authentication.LocalUserAuthenticator {
 		Host:   a.serverHost,
 		Path:   localUserIdentityLocationPath,
 	}
+	userService := a.userService
+	if userService == nil {
+		userService = a.ctxt.accessService
+	}
 	return &authentication.LocalUserAuthenticator{
-		UserService:               a.ctxt.accessService,
+		UserService:               userService,
 		Bakery:                    a.ctxt.localUserBakery,
 		Clock:                     a.ctxt.clock,
 		LocalUserIdentityLocation: localUserIdentityLocation.String(),
