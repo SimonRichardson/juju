@@ -98,7 +98,7 @@ func (st *State) DeleteJob(ctx context.Context, jUUID string) error {
 		return errors.Errorf("preparing job deletion: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, jobUUID).Run(); err != nil {
 			return errors.Errorf("deleting removal row: %w", err)
 		}

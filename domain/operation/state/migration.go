@@ -8,6 +8,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coreoperation "github.com/juju/juju/core/operation"
 	"github.com/juju/juju/domain/operation/internal"
 	"github.com/juju/juju/internal/errors"
@@ -24,7 +25,7 @@ func (st *State) InsertMigratingOperations(ctx context.Context, args internal.Im
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var err error
 
 		// Insert operations

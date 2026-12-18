@@ -59,7 +59,7 @@ VALUES ($Info.*)`, info)
 		return "", errors.Errorf("preparing insert upgrade info statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, info).Run()
 		if database.IsErrConstraintUnique(err) {
 			return upgradeerrors.AlreadyExists
@@ -150,7 +150,7 @@ VALUES ($ControllerNodeInfo.*);
 	if err != nil {
 		return errors.Errorf("preparing insert upgrade node statement: %w", err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, checkExistsNodeStmt, controllerNodeInfo).Get(&ControllerNodeInfo{})
 		if err == nil {
 			// The controller node already exists, so return.
@@ -272,7 +272,7 @@ func (st *State) SetDBUpgradeCompleted(ctx context.Context, upgradeUUID domainup
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.updateState(ctx, tx, upgradeUUID.String(), upgrade.Started, upgrade.DBCompleted)
 		if err != nil {
 			return errors.Errorf("expected to set upgrade state to db complete: %w", err)
@@ -289,7 +289,7 @@ func (st *State) SetDBUpgradeFailed(ctx context.Context, upgradeUUID domainupgra
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.updateState(ctx, tx, upgradeUUID.String(), upgrade.Started, upgrade.Error)
 		if err != nil {
 			return errors.Errorf("expected to set upgrade state to error: %w", err)
@@ -363,7 +363,7 @@ AND (
 		return errors.Errorf("preparing complete upgrade query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var node ControllerNodeInfo
 		err := tx.Query(ctx, lookForDoneNodesStmt, controllerNodeInfo).Get(&node)
 		if err != nil {

@@ -144,7 +144,7 @@ SET    target_version = $setAgentVersionTarget.target_version
 	}
 
 	preConditionVersionStr := preCondition.String()
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		isControllerModel, err := s.isControllerModel(ctx, tx)
 		if err != nil {
 			return errors.Errorf("checking model is controller model: %w", err)
@@ -226,7 +226,7 @@ SET    target_version = $setAgentVersionTargetStream.target_version,
 	}
 
 	preConditionVersionStr := preCondition.String()
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		isControllerModel, err := s.isControllerModel(ctx, tx)
 		if err != nil {
 			return errors.Errorf("checking model is controller model: %w", err)

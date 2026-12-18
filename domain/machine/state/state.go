@@ -205,7 +205,7 @@ UPDATE SET version = excluded.version, architecture_id = excluded.architecture_i
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredb.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.checkMachineNotDead(ctx, tx, machineUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -1398,7 +1398,7 @@ VALUES      ($sshHostKey.*)`, sshHostKey{})
 		}
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredb.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check if the machine exists.
 		if err := st.checkMachineNotDead(ctx, tx, mUUID); err != nil {
 			return errors.Capture(err)

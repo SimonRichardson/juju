@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/removal"
 	"github.com/juju/juju/domain/removal/internal"
 	"github.com/juju/juju/internal/errors"
@@ -170,7 +171,7 @@ func (st *State) RelationWithRemoteConsumerScheduleRemoval(ctx context.Context, 
 		return errors.Errorf("preparing remote relation removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("scheduling remote relation removal: %w", err)

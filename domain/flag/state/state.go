@@ -49,7 +49,7 @@ ON CONFLICT (name) DO UPDATE SET value = excluded.value,
 		return errors.Errorf("preparing set flag stmt: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredb.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, stmt, flag).Get(&outcome)
 		if err != nil {

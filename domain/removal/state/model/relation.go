@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/life"
 	domainrelation "github.com/juju/juju/domain/relation"
 	relationerrors "github.com/juju/juju/domain/relation/errors"
@@ -189,7 +190,7 @@ AND    life_id = 0`, relationUUID)
 		return errors.Errorf("preparing relation life update: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, relationUUID).Run()
 		if err != nil {
 			return errors.Errorf("advancing relation life: %w", err)
@@ -224,7 +225,7 @@ func (st *State) RelationScheduleRemoval(
 		return errors.Errorf("preparing relation removal: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, stmt, removalRec).Run()
 		if err != nil {
 			return errors.Errorf("scheduling relation removal: %w", err)
@@ -327,7 +328,7 @@ func (st *State) DeleteRelationUnits(ctx context.Context, rUUID string) error {
 
 	relationUUID := entityUUID{UUID: rUUID}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.deleteRelationUnitsForRelation(ctx, tx, relationUUID)
 	}))
 }
@@ -341,7 +342,7 @@ func (st *State) DeleteRelation(ctx context.Context, rUUID string) error {
 
 	relationUUID := entityUUID{UUID: rUUID}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.deleteRelation(ctx, tx, relationUUID)
 	}))
 }
@@ -513,7 +514,7 @@ func (st *State) LeaveScope(ctx context.Context, relUnitUUID string) error {
 		return errors.Capture(err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.leaveScope(ctx, tx, entityUUID{UUID: relUnitUUID})
 	}))
 }

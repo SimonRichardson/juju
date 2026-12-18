@@ -69,7 +69,7 @@ func (st *State) AddRemoteApplicationOfferer(
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check the offer doesn't already exist. This must be done first
 		// as the api caller should check for AleadyExists errors and
 		// continue.
@@ -131,7 +131,7 @@ func (st *State) AddConsumedRelation(
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get the application UUID for which the offer UUID was created.
 		_, offerApplicationUUID, err := st.getApplicationNameAndUUIDByOfferUUID(ctx, tx, args.OfferUUID)
 		if err != nil {
@@ -360,7 +360,7 @@ func (st *State) EnsureUnitsExist(ctx context.Context, appUUID string, units []s
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Find all the units that already exist for this application, so that
 		// we don't try and insert duplicates. If there are no missing units,
 		// we effectively do nothing. This prevents the query becoming

@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/blockdevice"
@@ -37,7 +38,7 @@ func (st *ModelState) SetFilesystemStatus(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get current status.
 		currentStatus, isProvisioned, err := st.getFilesystemProvisioningStatus(ctx, tx, filesystemUUID)
 		if err != nil && !errors.Is(err, statusNotFound) {
@@ -122,7 +123,7 @@ func (st *ModelState) ImportFilesystemStatus(
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateFilesystemStatus(ctx, tx, filesystemUUID, sts)
 	})
 }
@@ -211,7 +212,7 @@ func (st *ModelState) SetVolumeStatus(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get current status.
 		currentStatus, isProvisioned, err := st.getVolumeProvisioningStatus(ctx, tx, volumeUUID)
 		if err != nil && !errors.Is(err, statusNotFound) {
@@ -288,7 +289,7 @@ func (st *ModelState) ImportVolumeStatus(
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateVolumeStatus(ctx, tx, volumeUUID, sts)
 	})
 }

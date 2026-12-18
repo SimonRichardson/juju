@@ -32,7 +32,20 @@ func (st *State) CommitHookChanges(ctx context.Context, arg internal.CommitHookC
 	}
 	unitUUID := arg.UnitUUID
 
+	// Acquire the write lock before reading anything. This transaction cannot
+	// be batched, and a deferred BEGIN lets it read a snapshot that becomes
+	// stale as batched transactions commit, causing its write to fail with
+	// SQLITE_BUSY. A no-op update makes SQLite start the transaction in WRITE
+	// state so it queues for the lock up front instead.
+	acquireWriteStmt, err := st.Prepare(`UPDATE unit_state SET uniter_state = uniter_state WHERE 0`)
+	if err != nil {
+		return errors.Errorf("preparing write lock statement: %w", err)
+	}
+
 	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		if err := tx.Query(ctx, acquireWriteStmt).Run(); err != nil {
+			return errors.Errorf("acquiring write lock: %w", err)
+		}
 		unitLife, err := st.getUnitLife(ctx, tx, arg.UnitUUID)
 		if err != nil {
 			return errors.Errorf("checking unit alive: %w", err)

@@ -190,7 +190,7 @@ AND    cloud_name = $credentialKey.cloud_name
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get the credential UUID - either existing or make a new one.
 		// TODO(wallyworld) - implement owner as a FK when users are modelled.
 
@@ -472,7 +472,7 @@ func (st *State) InvalidateCloudCredential(ctx context.Context, uuid corecredent
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.invalidateCloudCredential(ctx, tx, uuid, reason)
 	})
 }
@@ -843,7 +843,7 @@ WHERE  cloud_credential_uuid = $credentialUUID.uuid
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.credentialUUIDForKey(ctx, tx, key)
 		if err != nil {
 			return errors.Capture(err)

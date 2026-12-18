@@ -25,7 +25,7 @@ const (
 // GetPragma returns whether the given pragma is enabled.
 func GetPragma[T any](ctx context.Context, txn coredatabase.TxnRunner, pragam Pragma) (T, error) {
 	var value T
-	err := txn.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := txn.StdTxn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sql.Tx) error {
 		query := fmt.Sprintf("PRAGMA %s", pragam)
 		err := tx.QueryRowContext(ctx, query).Scan(&value)
 		return errors.Trace(err)

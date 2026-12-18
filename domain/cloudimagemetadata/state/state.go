@@ -180,7 +180,7 @@ VALUES ($inputMetadata.*)`, inputMetadata{})
 		return errors.Capture(err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		toInsert := make([]inputMetadata, 0, len(values))
 		for _, m := range values {
 			var out metadataUUID
@@ -341,7 +341,7 @@ WHERE image_id = $metadataImageID.image_id`, metadataImageID{})
 		return errors.Capture(err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, deleteMetadataStmt, metadataImageID{imageID}).Run()
 		return err
 	}))
@@ -473,7 +473,7 @@ created_at < $ttl.expires_at;`, expirationTime, customSource)
 		return errors.Capture(err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, deleteMetadataStmt, expirationTime, customSource).Run()
 		return err
 	}))

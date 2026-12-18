@@ -55,7 +55,7 @@ VALUES ($dbAutocert.*)
 		return errors.Errorf("preparing insert autocert into cache: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coreDB.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, q, autocert).Run(); err != nil {
 			return errors.Capture(err)
 		}

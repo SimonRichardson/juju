@@ -10,6 +10,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/domain/life"
@@ -256,7 +257,7 @@ WHERE  availability_zone.name = $availabilityZoneName.name
 		disName = sql.Null[string]{V: v, Valid: true}
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		instanceData := instanceData{
 			MachineUUID: mUUID,
 			InstanceID:  instID,

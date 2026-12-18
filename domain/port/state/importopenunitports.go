@@ -9,6 +9,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/set"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/network"
 	coreunit "github.com/juju/juju/core/unit"
 	porterrors "github.com/juju/juju/domain/port/errors"
@@ -29,7 +30,7 @@ func (st *State) ImportOpenUnitPorts(
 
 	unitUUID := unitUUID{UUID: unit}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		endpointsUnderActionSet := set.NewStrings()
 		for endpoint := range openPorts {
 			endpointsUnderActionSet.Add(endpoint)

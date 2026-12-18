@@ -23,7 +23,7 @@ import (
 // CreateDefaultBackends inserts the initial secret backends during bootstrap.
 func CreateDefaultBackends(modelType coremodel.ModelType) internaldatabase.BootstrapOpt {
 	return func(ctx context.Context, controller, model database.TxnRunner) error {
-		err := controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := controller.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 			err := createBackend(ctx, tx, juju.BackendName, domainsecretbackend.BackendTypeController)
 			if err != nil {
 				return errors.Capture(err)

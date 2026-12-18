@@ -86,8 +86,8 @@ type trackedDBWorker struct {
 	dbApp     DBApp
 	namespace string
 
-	mutex sync.RWMutex
-	db    *sqlair.DB
+	mutex    sync.RWMutex
+	database *trackedDatabase
 
 	clock        clock.Clock
 	logger       logger.Logger
@@ -133,7 +133,12 @@ func newTrackedDBWorker(
 		return nil, errors.Trace(err)
 	}
 
-	w.db = sqlair.NewDB(db)
+	tracked, err := newDatabase(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, errors.Trace(err)
+	}
+	w.database = tracked
 
 	// This logic must be performed here and not in the parent worker,
 	// because we must ensure it occurs before the worker is considered
@@ -141,7 +146,7 @@ func newTrackedDBWorker(
 	// racing with the application of schema DDL.
 	if namespace != coredatabase.ControllerNS {
 		if err := w.ensureModelDBInitialised(ctx); err != nil {
-			if closeErr := db.Close(); closeErr != nil {
+			if closeErr := tracked.Close(); closeErr != nil {
 				w.logger.Errorf(ctx, "error closing database: %v", closeErr)
 			}
 			return nil, errors.Trace(err)
@@ -215,6 +220,14 @@ func (w *trackedDBWorker) ensureModelDBInitialised(ctx context.Context) error {
 // This is the function that almost all downstream database consumers
 // should use.
 func (w *trackedDBWorker) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	if coredatabase.IsBatchable(ctx) {
+		return w.run(ctx, func(ctx context.Context, db *sqlair.DB) error {
+			inner := func(ctx context.Context, tx *sqlair.TX) error {
+				return fn(coredatabase.WithoutBatchable(ctx), tx)
+			}
+			return errors.Trace(database.Txn(ctx, db, inner))
+		})
+	}
 	return w.run(ctx, func(ctx context.Context, db *sqlair.DB) error {
 		return errors.Trace(database.Txn(ctx, db, fn))
 	})
@@ -226,6 +239,14 @@ func (w *trackedDBWorker) Txn(ctx context.Context, fn func(context.Context, *sql
 // This is the function that almost all downstream database consumers
 // should use.
 func (w *trackedDBWorker) StdTxn(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	if coredatabase.IsBatchable(ctx) {
+		return w.run(ctx, func(ctx context.Context, db *sqlair.DB) error {
+			inner := func(ctx context.Context, tx *sql.Tx) error {
+				return fn(coredatabase.WithoutBatchable(ctx), tx)
+			}
+			return errors.Trace(database.StdTxn(ctx, db.PlainDB(), inner))
+		})
+	}
 	return w.run(ctx, func(ctx context.Context, db *sqlair.DB) error {
 		return errors.Trace(database.StdTxn(ctx, db.PlainDB(), fn))
 	})
@@ -234,6 +255,14 @@ func (w *trackedDBWorker) StdTxn(ctx context.Context, fn func(context.Context, *
 // StdTxnNoRetry executes the input function against the tracked database
 // within a standard library transaction. No retries are attempted.
 func (w *trackedDBWorker) StdTxnNoRetry(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	if coredatabase.IsBatchable(ctx) {
+		return w.runNoRetry(ctx, func(ctx context.Context, db *sqlair.DB) error {
+			inner := func(ctx context.Context, tx *sql.Tx) error {
+				return fn(coredatabase.WithoutBatchable(ctx), tx)
+			}
+			return errors.Trace(database.StdTxn(ctx, db.PlainDB(), inner))
+		})
+	}
 	return w.runNoRetry(ctx, func(ctx context.Context, db *sqlair.DB) error {
 		return errors.Trace(database.StdTxn(ctx, db.PlainDB(), fn))
 	})
@@ -293,20 +322,24 @@ func (w *trackedDBWorker) runAttempt(
 	w.metrics.DBRequests.WithLabelValues(w.namespace).Inc()
 	defer w.meterDBOpResult(begin, err)
 
+	// Don't execute the function if we know the context is already done.
+	if err := ctx.Err(); err != nil {
+		return errors.Trace(err)
+	}
+
 	// The underlying db could be swapped out if the database becomes stale.
 	w.mutex.RLock()
-	db := w.db
+	tracked := w.database
 	w.mutex.RUnlock()
 
 	// If we ever get a nil database, then ensure we return an error, rather
 	// than potentially causing panics down the line.
-	if db == nil {
+	if tracked == nil {
 		return errors.NotFoundf("database")
 	}
-
-	// Don't execute the function if we know the context is already done.
-	if err := ctx.Err(); err != nil {
-		return errors.Trace(err)
+	db := tracked.dbFor(ctx)
+	if db == nil {
+		return errors.NotFoundf("database")
 	}
 
 	return fn(ctx, db)
@@ -349,13 +382,14 @@ func (w *trackedDBWorker) loop() error {
 
 	defer func() {
 		w.mutex.Lock()
-		defer w.mutex.Unlock()
+		tracked := w.database
+		w.database = nil
+		w.mutex.Unlock()
 
-		if w.db == nil {
+		if tracked == nil {
 			return
 		}
-		err := w.db.PlainDB().Close()
-		if err != nil {
+		if err := tracked.Close(); err != nil {
 			w.logger.Debugf(ctx, "Closed database connection: %v", err)
 		}
 	}()
@@ -375,8 +409,12 @@ func (w *trackedDBWorker) loop() error {
 			// error returning here, we've either exhausted the number of
 			// retries or the error was fatal.
 			w.mutex.RLock()
-			currentDB := w.db.PlainDB()
+			tracked := w.database
 			w.mutex.RUnlock()
+			if tracked == nil {
+				return errors.NotFoundf("database")
+			}
+			currentDB := tracked.normalDB()
 
 			newDB, err := w.ensureDBAliveAndOpenIfRequired(ctx, currentDB)
 			if errors.Is(err, context.Canceled) {
@@ -390,7 +428,12 @@ func (w *trackedDBWorker) loop() error {
 			if err != nil {
 				// If we get an error, ensure we close the underlying db and
 				// mark the tracked db in an error state.
-				if err := currentDB.Close(); err != nil {
+				w.mutex.Lock()
+				if w.database == tracked {
+					w.database = nil
+				}
+				w.mutex.Unlock()
+				if err := tracked.Close(); err != nil {
 					w.logger.Errorf(ctx, "error closing database: %v", err)
 				}
 
@@ -403,16 +446,26 @@ func (w *trackedDBWorker) loop() error {
 			// We've got a new DB. Close the old one and replace it with the
 			// new one, if they're not the same.
 			if newDB != currentDB {
-				if err := currentDB.Close(); err != nil {
-					w.logger.Errorf(ctx, "error closing database: %v", err)
+				newTracked, err := newDatabase(newDB)
+				if err != nil {
+					_ = newDB.Close()
+					return errors.Trace(err)
 				}
 
 				w.mutex.Lock()
-				w.db = sqlair.NewDB(newDB)
+				old := w.database
+				w.database = newTracked
+				w.mutex.Unlock()
+
+				if old != nil {
+					if err := old.Close(); err != nil {
+						w.logger.Errorf(ctx, "error closing database: %v", err)
+					}
+				}
+
 				w.report.Set(func(r *report) {
 					r.dbReplacements++
 				})
-				w.mutex.Unlock()
 
 				// Notify the internal state channel that the database has been
 				// replaced.

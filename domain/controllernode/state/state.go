@@ -132,7 +132,7 @@ AND life_id = 0
 		return errors.Errorf("preparing controller node life query: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, controllerNode).Run(); err != nil {
 			return errors.Capture(err)
 		}
@@ -225,7 +225,7 @@ UPDATE SET version = excluded.version
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Ensure controller id exists in controller node before upserting controller node agent version.
 		controllerNode := controllerNodeAgentVersion{ControllerID: controllerID}
 		err := tx.Query(ctx, selectControllerNodeStmt, controllerNode).Get(&controllerNode)
@@ -362,7 +362,7 @@ WHERE node.life_id < 2
 		}
 		expected[controllerID] = struct{}{}
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var controllers []controllerID
 		if err := tx.Query(ctx, controllerIDsStmt).GetAll(&controllers); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("reading controller membership: %w", err)

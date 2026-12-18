@@ -286,7 +286,7 @@ WHERE model_uuid = $entityUUID.uuid
 		return errors.Errorf("preparing delete importing status statement: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, modelUUIDArg).Run(); err != nil {
 			return errors.Errorf("deleting importing status for model %q: %w", s.modelUUID, err)
 		}
@@ -345,7 +345,7 @@ WHERE  target_version = $setAgentVersionTarget.previous_version
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		if err := tx.Query(ctx, setAgentVersionStmt, toVersionInput).Get(&outcome); err != nil {
 			return errors.Errorf(
@@ -414,7 +414,7 @@ last_time = MAX(last_time, excluded.last_time)
 	if err != nil {
 		return errors.Errorf("preparing set last log transfer time statement: %w", err)
 	}
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, input).Run(); err != nil {
 			return errors.Errorf("setting last log transfer time: %w", err)
 		}

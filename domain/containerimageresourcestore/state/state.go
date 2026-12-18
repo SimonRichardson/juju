@@ -167,7 +167,7 @@ WHERE       storage_key = $containerImageMetadataStorageKey.storage_key
 			"preparing remove container image resource metadata statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, stmt, sk).Get(&outcome)
 		if err != nil {

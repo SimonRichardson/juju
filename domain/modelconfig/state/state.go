@@ -186,7 +186,7 @@ func (st *State) SetModelConfig(
 		return errors.Errorf("preparing delete query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var keyValues []dbKeyValue
 		if err := tx.Query(ctx, selectStmt).GetAll(&keyValues); err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -294,7 +294,7 @@ WHERE key = excluded.key
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if len(removeAttrs) != 0 {
 			if err := tx.Query(ctx, deleteStmt, dbKeys(removeAttrs)).Run(); err != nil {
 				return errors.Errorf("removing model config keys: %w", err)

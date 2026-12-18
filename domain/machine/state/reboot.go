@@ -8,6 +8,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/machine"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
 	"github.com/juju/juju/internal/database"
@@ -31,7 +32,7 @@ func (st *State) RequireMachineReboot(ctx context.Context, uuid machine.UUID) er
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, setRebootFlagStmt, machineUUIDParam).Run()
 		if database.IsErrConstraintPrimaryKey(err) {
 			// if the same uuid is added twice, do nothing (idempotency)
@@ -63,7 +64,7 @@ func (st *State) ClearMachineReboot(ctx context.Context, uuid machine.UUID) erro
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return tx.Query(ctx, unsetRebootFlagStmt, machineUUIDParam).Run()
 	})
 	if err != nil {

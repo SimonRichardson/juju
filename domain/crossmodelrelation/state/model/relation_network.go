@@ -47,7 +47,7 @@ ON CONFLICT (relation_uuid, cidr) DO NOTHING
 		})
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		relationLife, err := st.getRelationLife(ctx, tx, relationUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -90,7 +90,7 @@ ON CONFLICT (relation_uuid, cidr) DO NOTHING
 		})
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, insertStmt, egress).Run(); err != nil {
 			return errors.Errorf("inserting relation network egress for relation %q with CIDR %v: %w", relationUUID, cidrs, err)
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/set"
 
+	coredatabase "github.com/juju/juju/core/database"
 	domainstorage "github.com/juju/juju/domain/storage"
 	domainstorageerrors "github.com/juju/juju/domain/storage/errors"
 	domainstorageinternal "github.com/juju/juju/domain/storage/internal"
@@ -151,7 +152,7 @@ VALUES ($insertStoragePoolAttribute.*)
 		)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		exists, err := st.checkStoragePoolForNameOrUUIDExists(
 			ctx, tx, args.Name, args.UUID.String(),
 		)
@@ -313,7 +314,7 @@ DELETE FROM storage_pool WHERE uuid = $storagePoolUsage.uuid
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		poolUUID, err := GetStoragePoolUUID(ctx, tx, st, poolName)
 		if err != nil {
 			return errors.Capture(err)
@@ -365,7 +366,7 @@ func (st State) ReplaceStoragePool(ctx context.Context, pool domainstorage.Stora
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, usageStmt, inputUUID).Get(&usage); errors.Is(err, sqlair.ErrNoRows) {
 			return domainstorageerrors.StoragePoolNotFound
 		} else if err != nil {
@@ -816,7 +817,7 @@ INSERT INTO model_storage_pool (*) VALUES ($dbModelStoragePool.*)
 	slices.Sort(poolUUIDs)
 	poolUUIDs = slices.Compact(poolUUIDs)
 
-	err = db.Txn(ctx, func(c context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(c context.Context, tx *sqlair.TX) error {
 		poolsExist, err := st.checkStoragePoolsExist(ctx, tx, poolUUIDs)
 		if err != nil {
 			return errors.Errorf(

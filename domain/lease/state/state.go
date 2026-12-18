@@ -131,7 +131,7 @@ WHERE  type = $Lease.type;`, lease)
 		return errors.Errorf("preparing insert lease statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, lease).Run()
 		if database.IsErrConstraintUnique(err) {
 			return corelease.ErrHeld
@@ -176,7 +176,7 @@ WHERE  uuid = (
 		return errors.Errorf("preparing update lease statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, stmt, lease).Get(&outcome)
 
@@ -224,7 +224,7 @@ WHERE  uuid = (
 		return errors.Errorf("preparing delete lease statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, stmt, lease).Get(&outcome)
 		if err == nil {
@@ -325,7 +325,7 @@ ON CONFLICT (lease_uuid, entity_id) DO NOTHING;`, leasePin, lease)
 		return errors.Errorf("preparing insert lease pin statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(tx.Query(ctx, stmt, leasePin, lease).Run())
 	})
 
@@ -367,7 +367,7 @@ WHERE  uuid = (
 		return errors.Errorf("preparing delete lease pin statement: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(tx.Query(ctx, stmt, lease, leasePin).Run())
 	})
 	return errors.Capture(err)

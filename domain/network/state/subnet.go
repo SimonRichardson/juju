@@ -692,7 +692,7 @@ func (st *State) UpdateSubnet(
 	}
 	subnet := subnet{SpaceUUID: spaceID, UUID: uuid}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateSubnetSpaceID(ctx, tx, subnet)
 	})
 }

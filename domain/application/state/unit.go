@@ -1344,7 +1344,7 @@ WHERE       unit_uuid = $unitUUID.uuid AND
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		unitLifeCharm := unitLifeWithCharm{}
 		err := tx.Query(ctx, unitStmt, unitUUID).Get(&unitLifeCharm)
 		if errors.Is(err, sqlair.ErrNoRows) {
@@ -1960,7 +1960,7 @@ func (st *State) SetUnitWorkloadVersion(ctx context.Context, unitName coreunit.N
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		unitUUID, err := st.getUnitUUIDByName(ctx, tx, unitName)
 		if err != nil {
 			return errors.Errorf("getting uuid for unit %q: %w", unitName, err)

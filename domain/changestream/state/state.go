@@ -56,7 +56,7 @@ func (st *State) Prune(ctx context.Context, currentWindow changestream.Window) (
 		pruned    int64
 		newWindow changestream.Window
 	)
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Locate the lowest watermark, this is the watermark that we will
 		// use to prune the change log.
 		lowest, window, err := st.locateLowestWatermark(ctx, tx, currentWindow)

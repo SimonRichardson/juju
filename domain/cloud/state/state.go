@@ -325,7 +325,7 @@ WHERE  name = $dbCloud.name`, dbCloud{})
 	if err != nil {
 		return errors.Errorf("preparing select cloud uuid statement: %w", err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get the cloud UUID
 		dbCloud := dbCloud{Name: cloud.Name}
 		err := tx.Query(ctx, selectUUIDStmt, dbCloud).Get(&dbCloud)
@@ -354,7 +354,7 @@ func (st *State) CreateCloud(ctx context.Context, ownerName user.Name, cloudUUID
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return CreateCloud(ctx, tx, ownerName, cloudUUID, cloud)
 	})
 	return errors.Capture(err)
@@ -750,7 +750,7 @@ WHERE  grant_on = $dbCloudName.name
 		return errors.Errorf("preparing delete cloud from permissions statement: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Check if any model references this cloud.
 		var count countResult
 		err := tx.Query(ctx, modelCountStmt, cloudName).Get(&count)
@@ -817,7 +817,7 @@ VALUES      ($cloudType.*)`, dbCloudType)
 	if err != nil {
 		return errors.Errorf("preparing insert cloud type statement: %w", err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, stmt, dbCloudType).Run()
 		if database.IsErrConstraintUnique(err) {
 			return nil

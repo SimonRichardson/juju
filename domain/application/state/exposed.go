@@ -11,6 +11,7 @@ import (
 	"github.com/juju/collections/set"
 
 	coreapplication "github.com/juju/juju/core/application"
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
@@ -209,7 +210,7 @@ func (st *State) UnsetExposeSettings(ctx context.Context, appID coreapplication.
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if exposedEndpoints.IsEmpty() {
 			return st.unsetAllExposedEndpoints(ctx, tx, appID)
 		}
@@ -228,7 +229,7 @@ func (st *State) MergeExposeSettings(ctx context.Context, appID coreapplication.
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// First unset the exposed endpoints that have been provided as input.
 		endpoints := make([]string, 0, len(exposedEndpoints))
 		for endpoint := range exposedEndpoints {

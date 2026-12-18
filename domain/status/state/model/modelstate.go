@@ -318,7 +318,7 @@ ON CONFLICT(application_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, statusInfo).Run(); internaldatabase.IsErrConstraintForeignKey(err) {
 			return errors.Errorf("setting status for application %q not found", applicationID).
 				Add(applicationerrors.ApplicationNotFound)
@@ -370,7 +370,7 @@ ON CONFLICT(application_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, statusInfo).Run(); internaldatabase.IsErrConstraintForeignKey(err) {
 			return errors.Errorf("setting status for operator application %q not found", applicationID).
 				Add(applicationerrors.ApplicationNotFound)
@@ -442,7 +442,7 @@ func (st *ModelState) SetRelationStatus(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get current status.
 		currentStatus, err := st.getRelationStatus(ctx, tx, relationUUID)
 		if err != nil {
@@ -491,7 +491,7 @@ func (st *ModelState) SetRemoteRelationStatus(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateRelationStatus(ctx, tx, relationUUID, sts)
 	})
 	if err != nil {
@@ -513,7 +513,7 @@ func (st *ModelState) ImportRelationStatus(
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.updateRelationStatus(ctx, tx, relationUUID, sts)
 	})
 }
@@ -693,7 +693,7 @@ func (st *ModelState) SetUnitAgentStatus(ctx context.Context, unitUUID coreunit.
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.setUnitAgentStatus(ctx, tx, unitUUID, status)
 	})
 	if err != nil {
@@ -764,7 +764,7 @@ func (st *ModelState) SetUnitWorkloadStatus(ctx context.Context, unitUUID coreun
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.setUnitWorkloadStatus(ctx, tx, unitUUID, status)
 	})
 	if err != nil {
@@ -1126,7 +1126,7 @@ ON CONFLICT(unit_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, queryUnitStmt, unit).Get(&uuid); errors.Is(err, sql.ErrNoRows) {
 			return applicationerrors.UnitNotFound
 		} else if err != nil {
@@ -1169,7 +1169,7 @@ WHERE unit_uuid = (
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, deleteStmt, unit).Run(); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return errors.Capture(err)
 		}
@@ -1201,7 +1201,7 @@ AND    token = $unitPresence.token;
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return tx.Query(ctx, deleteStmt, unit, presence).Run()
 	})
 	return errors.Capture(err)
@@ -1238,7 +1238,7 @@ ON CONFLICT(machine_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, queryMachineStmt, machine).Get(&uuid); errors.Is(err, sql.ErrNoRows) {
 			return machineerrors.MachineNotFound
 		} else if err != nil {
@@ -1281,7 +1281,7 @@ WHERE machine_uuid = (
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, deleteStmt, machine).Run(); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return errors.Capture(err)
 		}
@@ -1313,7 +1313,7 @@ AND    token = $machinePresence.token;
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return tx.Query(ctx, deleteStmt, machine, presence).Run()
 	})
 	return errors.Capture(err)
@@ -2459,7 +2459,7 @@ VALUES ($setMachineStatus.*)
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var mUUID machineUUID
 		if err := tx.Query(ctx, queryMachineStmt, nameIdent).Get(&mUUID); errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("machine %q: %w", mName, machineerrors.MachineNotFound)
@@ -2648,7 +2648,7 @@ VALUES ($setMachineStatus.*)
 		return errors.Capture(err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var mUUID machineUUID
 		if err := tx.Query(ctx, queryMachineStmt, nameIdent).Get(&mUUID); errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("machine %q: %w", mName, machineerrors.MachineNotFound)

@@ -55,7 +55,7 @@ func (st *UserState) EnsureExternalUser(ctx context.Context, subject user.Name) 
 		return errors.Errorf("generating user UUID: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		// Get the UUID of everyone@external to use as the creator.
 		creatorUUID, err := GetUserUUIDByName(ctx, tx, permission.EveryoneUserName)
 		if errors.Is(err, accesserrors.UserNotFound) {
@@ -96,7 +96,7 @@ func (st *UserState) AddUser(
 	if err != nil {
 		return errors.Errorf("getting DB access: %w", err)
 	}
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUser(ctx, tx, uuid, name, displayName, external, creatorUUID, st.clock.Now().UTC()))
 	})
 }
@@ -120,7 +120,7 @@ func (st *UserState) AddUserWithPermission(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUserWithPermission(ctx, tx, uuid, name, displayName, external, creatorUUID,
 			permission, st.clock.Now().UTC()))
 	})
@@ -147,7 +147,7 @@ func (st *UserState) AddUserWithCreatedAt(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUser(ctx, tx, uuid, name, displayName, true, creatorUUID, createdAt))
 	})
 }
@@ -171,7 +171,7 @@ func (st *UserState) AddUserWithPasswordHash(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return errors.Capture(AddUserWithPassword(ctx, tx, uuid, name, displayName, creatorUUID, permission,
 			passwordHash, salt, st.clock.Now().UTC()))
 	})
@@ -196,7 +196,7 @@ func (st *UserState) AddUserWithActivationKey(
 		return errors.Errorf("getting DB access: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = AddUserWithPermission(ctx, tx, uuid, name, displayName, false, creatorUUID, permission, st.clock.Now().UTC())
 		if err != nil {
 			return errors.Capture(err)
@@ -609,7 +609,7 @@ WHERE user_public_ssh_key_id IN (SELECT id
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -672,7 +672,7 @@ func (st *UserState) SetActivationKey(ctx context.Context, name user.Name, activ
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -750,7 +750,7 @@ func (st *UserState) SetPasswordHash(ctx context.Context, name user.Name, passwo
 		return errors.Errorf("preparing password deletion query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -790,7 +790,7 @@ UPDATE SET disabled = false`
 		return errors.Errorf("preparing enable user query: %w", err)
 	}
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -829,7 +829,7 @@ UPDATE SET disabled = true`
 		return errors.Errorf("preparing disable user query: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		uuid, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)
@@ -999,7 +999,7 @@ ON CONFLICT(model_uuid, user_uuid) DO UPDATE SET
 		return errors.Errorf("preparing insert model login query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		userUUID, err := st.uuidForName(ctx, tx, uuidStmt, name)
 		if err != nil {
 			return errors.Capture(err)

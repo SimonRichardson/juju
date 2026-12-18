@@ -10,6 +10,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/set"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coreremoteapplication "github.com/juju/juju/core/remoteapplication"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	crossmodelrelationerrors "github.com/juju/juju/domain/crossmodelrelation/errors"
@@ -290,7 +291,7 @@ ON CONFLICT(application_remote_offerer_uuid) DO UPDATE SET
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, statusInfo).Run(); internaldatabase.IsErrConstraintForeignKey(err) {
 			return errors.Errorf("%w: %q", crossmodelrelationerrors.RemoteApplicationNotFound, remoteApplicationUUID)
 		} else if err != nil {

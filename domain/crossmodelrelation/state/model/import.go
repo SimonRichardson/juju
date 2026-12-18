@@ -10,6 +10,7 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	corerelation "github.com/juju/juju/core/relation"
 	coresecrets "github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/domain/crossmodelrelation"
@@ -40,7 +41,7 @@ INSERT INTO offer (*) VALUES ($nameAndUUID.*)`, nameAndUUID{})
 		return errors.Errorf("preparing insert offer query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		appNamesUUIDs, err := st.getApplicationUUIDs(ctx, tx, uniqueApplicationNames.Values())
 		if err != nil {
 			return err
@@ -85,7 +86,7 @@ func (st *State) ImportRemoteApplicationOfferers(ctx context.Context, imports []
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		for _, offerer := range imports {
 			if err := st.importRemoteApplicationOfferer(ctx, tx, offerer); err != nil {
 				return errors.Errorf("importing remote application offerer %q: %w", offerer.Name, err)
@@ -163,7 +164,7 @@ func (st *State) ImportRemoteApplicationConsumers(ctx context.Context, imports [
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		for _, consumer := range imports {
 			if err := st.importRemoteApplicationConsumer(ctx, tx, consumer); err != nil {
 				return errors.Errorf("importing remote application consumer %q: %w", consumer.Name, err)
@@ -445,7 +446,7 @@ VALUES ($remoteSecretGrant.*)`, remoteSecretGrant{})
 		return errors.Errorf("preparing insert secret grant query: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		for _, grant := range values {
 			if err := tx.Query(ctx, insertStmt, remoteSecretGrant{
 				SecretID:      grant.SecretID,
@@ -515,7 +516,7 @@ ON CONFLICT DO NOTHING` // Secret reference can be imported multiple times if th
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err = tx.Query(ctx, insertRemoteSecretStmt, secretRef).Run()
 		if err != nil {
 			return errors.Errorf("inserting remote secret reference: %w", err)

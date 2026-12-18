@@ -79,7 +79,7 @@ func (s *State) ImportSequences(ctx context.Context, seqs map[string]uint64) err
 		})
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, query, sequences).Run()
 		if internaldatabase.IsErrConstraintPrimaryKey(err) {
 			return sequenceerrors.DuplicateNamespaceSequence

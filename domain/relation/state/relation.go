@@ -8,10 +8,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json/v2"
 	"fmt"
 	"strings"
 
+	"encoding/json/v2"
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
 	"github.com/juju/collections/set"
@@ -2342,7 +2342,7 @@ func (st *State) SetRelationUnitSettings(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		return st.setRelationUnitSettings(ctx, tx, relationUnitUUID.String(), settings, unset)
 	})
 	if err != nil {

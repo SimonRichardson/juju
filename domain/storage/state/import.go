@@ -12,6 +12,7 @@ import (
 	"github.com/juju/collections/transform"
 
 	coreblockdevice "github.com/juju/juju/core/blockdevice"
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/blockdevice"
@@ -63,7 +64,7 @@ INSERT INTO storage_attachment (*) VALUES ($importStorageAttachment.*)`, importS
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		storageInstances, storageUnitOwners, err := st.transformStorageInstances(ctx, tx, instanceArgs)
 		if err != nil {
 			return err
@@ -166,7 +167,7 @@ INSERT INTO storage_filesystem_attachment (*) VALUES ($importStorageFilesystemAt
 		}
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if len(fsDBArgs) > 0 {
 			err := tx.Query(ctx, insertStorageFilesystemStmt, fsDBArgs).Run()
 			if err != nil {
@@ -392,7 +393,7 @@ func (st *State) ImportVolumes(ctx context.Context, args []internal.ImportVolume
 
 	insertData := makeInsertVolumeArgs(args)
 
-	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := st.importStorageVolumes(ctx, tx, insertData.volumes); err != nil {
 			return errors.Errorf("importing volume: %w", err)
 		}

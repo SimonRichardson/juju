@@ -11,6 +11,7 @@ import (
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coresecrets "github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/internal/errors"
 )
@@ -57,7 +58,7 @@ DELETE FROM secret_content WHERE revision_uuid IN (SELECT uuid FROM revisions)`
 		return errors.Errorf("preparing app secret content deletion: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, appUUID).Run(); err != nil {
 			return errors.Errorf("running app secret content deletion: %w", err)
 		}
@@ -89,7 +90,7 @@ DELETE FROM secret_content WHERE revision_uuid IN (SELECT uuid FROM revisions)`
 		return errors.Errorf("preparing unit secret content deletion: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, stmt, unitUUID).Run(); err != nil {
 			return errors.Errorf("running unit secret content deletion: %w", err)
 		}
@@ -187,7 +188,7 @@ WHERE  application_uuid = $entityUUID.uuid`
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var srs secretRevisions
 		if err := tx.Query(ctx, ownedStmt, appUUID).GetAll(&srs); err != nil {
 			if errors.Is(err, sqlair.ErrNoRows) {
@@ -246,7 +247,7 @@ WHERE  unit_uuid = $entityUUID.uuid`
 		return errors.Capture(err)
 	}
 
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	if err := db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var srs secretRevisions
 		if err := tx.Query(ctx, ownedStmt, unitUUID).GetAll(&srs); err != nil {
 			if errors.Is(err, sqlair.ErrNoRows) {
@@ -573,7 +574,7 @@ WHERE  revision_id = $secretExternalRevision.revision_id
 		return errors.Errorf("preparing deleted value ref deletion query: %w", err)
 	}
 
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	return errors.Capture(db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		param := secretExternalRevision{RevisionID: revisionID}
 		if err := tx.Query(ctx, stmt, param).Run(); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("deleting deleted value ref for revision %q: %w", revisionID, err)

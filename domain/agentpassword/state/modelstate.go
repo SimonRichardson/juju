@@ -56,7 +56,7 @@ WHERE  uuid = $entityPasswordHash.uuid;
 		return errors.Errorf("preparing statement to set password hash: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		if err := tx.Query(ctx, stmt, args).Get(&outcome); err != nil {
 			return errors.Errorf("setting password hash: %w", err)
@@ -197,7 +197,7 @@ WHERE  uuid = $entityPasswordHash.uuid;
 		return errors.Errorf("preparing statement to set password hash: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		if err := tx.Query(ctx, stmt, args).Get(&outcome); err != nil {
 			return errors.Errorf("setting password hash: %w", err)
@@ -392,7 +392,7 @@ SET    password_hash = $modelPasswordHash.password_hash,
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		var outcome sqlair.Outcome
 		err := tx.Query(ctx, updateModelPassword, passwordHashInput).Get(
 			&outcome,
@@ -513,7 +513,7 @@ UPDATE SET  password_hash = $entityPasswordHash.password_hash,
 		return errors.Errorf("preparing statement to set password hash: %w", err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(database.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		c := count{}
 		if err := tx.Query(ctx, appStmt, app).Get(&c); err != nil {
 			return errors.Errorf("querying for application %q: %w", appID, err)

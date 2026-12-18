@@ -141,7 +141,7 @@ func (st *PermissionState) DeletePermission(ctx context.Context, subject user.Na
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := st.deletePermission(ctx, tx, subject, target)
 		if err != nil {
 			return errors.Errorf("delete permission: %w", err)
@@ -160,7 +160,7 @@ func (st *PermissionState) DeletePermissionsByGrantOnUUID(ctx context.Context, p
 	}
 	type uuids []string
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		deletePermissionStmt, err := st.Prepare(`
 DELETE FROM permission WHERE grant_on IN ($uuids[:])
 `, uuids{})
@@ -192,7 +192,7 @@ func (st *PermissionState) UpdatePermission(ctx context.Context, args access.Upd
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		subjectUUID, err := st.getUserUUID(ctx, tx, args.Subject)
 		if errors.Is(err, accesserrors.UserNotFound) && !args.Subject.IsLocal() {
 			subjectUUID, err = st.addExternalUser(ctx, tx, args.Subject)
@@ -704,7 +704,7 @@ func (st *PermissionState) ImportOfferAccess(
 		return nil
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		namesAndUUIDs, err := st.getUserUUIDs(ctx, tx, userNames.Values())
 		if err != nil {
 			return errors.Errorf("getting user uuids: %w", err)

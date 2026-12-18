@@ -11,6 +11,7 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/collections/transform"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/offer"
 	corepermission "github.com/juju/juju/core/permission"
@@ -46,7 +47,7 @@ func (st *State) CreateOfferAccess(
 		ObjectType: corepermission.Offer.String(),
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		everyoneExternalUUID, err := st.getUserUUIDByName(ctx, tx, corepermission.EveryoneUserName)
 		if errors.Is(err, accesserrors.UserNotFound) ||
 			errors.Is(err, accesserrors.UserAuthenticationDisabled) {
@@ -152,7 +153,7 @@ func (st *State) UpdateOfferPermission(
 		return errors.Capture(err)
 	}
 
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		subjectUUID, err := st.getUserUUIDByName(ctx, tx, args.Username)
 		if err != nil {
 			return errors.Errorf("looking up user %q: %w", args.Username, err)

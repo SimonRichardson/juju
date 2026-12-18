@@ -172,7 +172,7 @@ func (st *RootKeyState) InsertKey(ctx context.Context, key macaroon.RootKey) err
 	if err != nil {
 		return errors.Errorf("preparing insert root key statement: %w", err)
 	}
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = db.Txn(coredatabase.WithBatchable(ctx), func(ctx context.Context, tx *sqlair.TX) error {
 		err := tx.Query(ctx, insertKeyStmt, row).Run()
 		if database.IsErrConstraintPrimaryKey(err) {
 			return errors.Errorf("key with id %s: %w", string(key.ID), macaroonerrors.KeyAlreadyExists)
